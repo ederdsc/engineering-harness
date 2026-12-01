@@ -1,0 +1,3 @@
+unit:
+  argv: [python, -m, pytest, -q, test_totals.py, '--junitxml={report}']
+  evidence: junit

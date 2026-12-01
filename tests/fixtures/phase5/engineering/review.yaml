@@ -1,0 +1,14 @@
+id: revisao-reservas
+objective: Revisar a atomicidade das reservas
+context: Revisão somente leitura do contrato entre serviço e banco SQLite descartável.
+role: qa
+complexity: medium
+risk: medium
+write: []
+acceptance:
+  - Falhar ao registrar reserva preserva o estoque.
+  - Repetir a mesma reserva preserva uma única entrada no registro.
+deliverables:
+  - Parecer sobre o resultado da integração.
+evidence:
+  - harness check integration --json

@@ -1,0 +1,11 @@
+lint:
+  argv: [ruff, check, --isolated, .]
+unit:
+  argv: [python, -m, pytest, -q, test_page.py, '--junitxml={report}']
+  evidence: junit
+integration:
+  argv: [python, -m, pytest, -q, test_api.py, '--junitxml={report}']
+  evidence: junit
+e2e:
+  argv: [python, -m, pytest, -q, test_flow.py, '--junitxml={report}']
+  evidence: junit

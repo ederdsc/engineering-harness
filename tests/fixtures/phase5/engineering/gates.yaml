@@ -1,0 +1,10 @@
+lint:
+  argv: [ruff, check, --config, ruff.toml, .]
+typecheck:
+  argv: [mypy, --strict, inventory]
+unit:
+  argv: [python, -m, pytest, -q, test_policy.py, '--junitxml={report}']
+  evidence: junit
+integration:
+  argv: [python, -m, pytest, -q, test_reservations.py, '--junitxml={report}']
+  evidence: junit

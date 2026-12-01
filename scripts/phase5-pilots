@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+harness_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+exec uv run --project "$harness_dir" --locked python \
+    "$harness_dir/tests/fixtures/phase5/run.py" "$@"
