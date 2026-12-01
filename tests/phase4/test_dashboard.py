@@ -97,7 +97,11 @@ def test_snapshot_without_orca_uses_mvp_git_gates_events_and_admission(
     snapshot = dashboard.status_snapshot(
         git_project, config, events=events, checkpoint=checkpoint
     )
-    assert snapshot["checkpoint"] == checkpoint
+    assert snapshot["checkpoint"]["revision"] == checkpoint["revision"]
+    assert snapshot["checkpoint"]["commit"] == checkpoint["commit"]
+    assert {row["state"] for row in snapshot["checkpoint"]["git_worktrees"]} == {
+        "present"
+    }
     assert snapshot["mission"] == "Validar a fase"
     assert snapshot["mode"] == "engineering"
     assert snapshot["coordinator"] == "editor"

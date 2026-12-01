@@ -7,9 +7,12 @@ from pathlib import Path
 
 from .config import Config, text
 from .delegation import STRATEGIES, choose_strategy, handoff, read_brief
+from .metadata import label
 from .orca import MODEL_SELECTION, Orca, OrcaError, list_field
 from .orchestration import Orchestration
 from .project import HarnessError
+from .quota import provider_limits
+from .recovery import coordinator_guard
 
 
 def add_orca_parser(
@@ -88,9 +91,11 @@ def run_orca(
         if action == "discover":
             output(service.discovery())
         elif action == "run-create":
-            output(service.create_run(text(args.objective, "objective")))
+            with coordinator_guard(project, config.project):
+                output(service.create_run(text(args.objective, "objective")))
         elif action == "worktree-create":
-            output(service.create_worktree(args.name, args.base))
+            with coordinator_guard(project, config.project):
+                output(service.create_worktree(args.name, args.base))
         elif action == "status":
             output(service.snapshot(args.run))
         elif action == "catalog":
@@ -140,6 +145,11 @@ def run_orca(
                 risk=brief.risk,
                 available_agents=orca.installed_agents(f"path:{path}"),
                 catalog=lambda agent: catalog_at(path, agent),
+                unavailable={
+                    entry["agent"]: f"backoff até {entry['retry_at']}"
+                    for entry in provider_limits(project)
+                    if entry["blocked"]
+                },
             )
             if action == "plan":
                 output(
@@ -164,18 +174,26 @@ def run_orca(
                         "O seletor deixou de estar disponível no contexto de execução."
                     )
 
-            result = service.start(
-                brief,
-                agent=route.agent,
-                model=route.model,
-                effort=route.effort,
-                run=args.run,
-                selector=args.worktree,
-                capacity=admission,
-                timeout=policy.worker_timeout_seconds,
-                max_attempts=policy.max_attempts,
-                validate_route=verify,
-            )
+            with coordinator_guard(project, config.project):
+                if any(
+                    entry["agent"] == route.agent and entry["blocked"]
+                    for entry in provider_limits(project)
+                ):
+                    raise HarnessError(
+                        "O provedor entrou em backoff. Consulte a política antes de delegar."
+                    )
+                result = service.start(
+                    brief,
+                    agent=route.agent,
+                    model=route.model,
+                    effort=route.effort,
+                    run=args.run,
+                    selector=args.worktree,
+                    capacity=admission,
+                    timeout=policy.worker_timeout_seconds,
+                    max_attempts=policy.max_attempts,
+                    validate_route=verify,
+                )
             output({**result, "route": asdict(route)})
             return int(result["status"] == "model_mismatch")
         elif action == "messages":
@@ -218,7 +236,7 @@ def run_orca(
         else:
             output(
                 service.release(
-                    args.dispatch, text(args.evidence, "evidence"), admission
+                    args.dispatch, label(args.evidence, "evidence"), admission
                 )
             )
     except OrcaError as error:

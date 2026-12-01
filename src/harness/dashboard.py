@@ -19,10 +19,12 @@ from typing import Any
 from .admission import Admission, load_policy, resource_snapshot
 from .config import Config
 from .files import create_file, destination, directory_fd, existing, read_file
+from .git_state import worktree_inventory
 from .local_state import atomic_write, read_record
+from .metadata import SENSITIVE_TEXT
 from .orca import SAFE_CODE, Orca, OrcaError, string_field
 from .orchestration import ORCA_RECORD, Orchestration
-from .project import HarnessError, common_dir, git, project_root
+from .project import HarnessError, common_dir, project_root
 
 RECENT_EVENTS = 50
 NOTE_MARKER = b"<!-- engineering-harness:generated:v1:"
@@ -30,7 +32,8 @@ GATE_FIELDS = "gate status required duration_seconds exit_code reason evidence"
 TASK_FIELDS = "id taskId task title status state dispatch dispatchId workspace createdAt updatedAt"
 WORKER_FIELDS = (
     "id dispatchId taskId runId workspace liveness terminalState status state "
-    "agent model process_id processId terminal createdAt startedAt completedAt"
+    "agent model model_source process_id processId terminal createdAt startedAt "
+    "completedAt updatedAt lastActivityAt"
 )
 OPERATION_FIELDS = (
     "operation run task task_key dispatch status reason request_id workspace terminal "
@@ -56,7 +59,9 @@ def _rows(value: object) -> list[dict[str, Any]]:
 def _scalar(value: object) -> bool:
     return (
         value is None
-        or isinstance(value, (str, bool, int))
+        or isinstance(value, (bool, int))
+        or isinstance(value, str)
+        and SENSITIVE_TEXT.search(value) is None
         or isinstance(value, float)
         and math.isfinite(value)
     )
@@ -167,16 +172,21 @@ def _checkpoint(
         result["git_worktrees"] = [
             _pick(
                 tree,
-                "path worktree branch commit head dirty detached bare locked prunable",
+                "path worktree branch commit head dirty detached bare locked prunable state status_digest unintegrated_commits",
             )
             for tree in _rows(checkpoint["git_worktrees"])
         ]
     if "quality_gates" in checkpoint:
+        gate_snapshot = checkpoint["quality_gates"]
+        gate_rows = (
+            gate_snapshot.get("gates")
+            if isinstance(gate_snapshot, dict)
+            else gate_snapshot
+        )
         result["quality_gates"] = [
-            _pick(gate, GATE_FIELDS + " timestamp source")
-            for gate in _rows(checkpoint["quality_gates"])
+            _pick(gate, GATE_FIELDS + " timestamp source") for gate in _rows(gate_rows)
         ]
-    if "orchestration" in checkpoint:
+    if isinstance(checkpoint.get("orchestration"), dict):
         saved = _mapping(checkpoint["orchestration"])
         run = saved.get("run")
         result["orchestration"] = {
@@ -194,49 +204,12 @@ def _checkpoint(
 
 
 def _git_worktrees(project: Path) -> list[dict[str, Any]]:
-    common = common_dir(project)
-    worktrees: list[dict[str, Any]] = []
-    for record in git(project, "worktree", "list", "--porcelain", "-z").split("\0\0"):
-        if not record.startswith("worktree "):
-            continue
-        fields = {
-            key: value
-            for key, _, value in (line.partition(" ") for line in record.split("\0"))
-        }
-        path = Path(fields["worktree"])
-        head = fields.get("HEAD", "").strip("0")
-        tree: dict[str, Any] = {
-            "path": str(path),
-            "branch": fields.get("branch", "").removeprefix("refs/heads/") or None,
-            "commit": fields["HEAD"] if head else None,
-            "current": path == project,
-            "detached": "detached" in fields,
-            "bare": "bare" in fields,
-            "locked": "locked" in fields,
-            "prunable": "prunable" in fields,
-            "dirty": None,
-            "changes": None,
-        }
-        if not (tree["prunable"] or tree["bare"]):
-            try:
-                if project_root(path) != path or common_dir(path) != common:
-                    raise HarnessError("Worktree fora do repositório.")
-                changes = git(
-                    path,
-                    "-c",
-                    "core.fsmonitor=false",
-                    "status",
-                    "--porcelain=v1",
-                    "--untracked-files=all",
-                )
-                tree["changes"] = [
-                    {"status": line[:2], "path": line[3:]}
-                    for line in changes.splitlines()
-                ]
-                tree["dirty"] = bool(changes)
-            except (HarnessError, OSError, UnicodeError):
-                tree["diagnostic"] = "git_status_unavailable"
-        worktrees.append(tree)
+    worktrees = worktree_inventory(project, include_changes=True)
+    for tree in worktrees:
+        path = tree.pop("worktree")
+        tree.update(path=path, current=path == str(project))
+        if tree["state"] != "present":
+            tree.update(changes=None, diagnostic="git_status_unavailable")
     return worktrees
 
 
@@ -279,8 +252,8 @@ def _live_orchestration(
         for row in _rows(record.get("operations"))
         if row.get("run") == run
     ]
-    local_dispatches = {
-        dispatch
+    operation_by_dispatch = {
+        dispatch: row
         for row in operations
         if (dispatch := string_field(row.get("dispatch")))
     }
@@ -292,7 +265,7 @@ def _live_orchestration(
         workspace = worker.get("workspace")
         if worker.get("runId") not in (None, run) or not (
             _project_workspace(workspace, workspaces)
-            or (workspace is None and dispatch in local_dispatches)
+            or (workspace is None and dispatch in operation_by_dispatch)
         ):
             task_id = string_field(worker.get("taskId"))
             if task_id:
@@ -300,6 +273,17 @@ def _live_orchestration(
             continue
         row = _worker_metadata(worker)
         row["status"] = Orchestration.worker_summary(worker)["status"]
+        if row.get("model"):
+            row["model_source"] = "orca"
+        else:
+            operation = operation_by_dispatch.get(dispatch or "", {})
+            effective = _mapping(operation.get("effective"))
+            if effective.get("model"):
+                row.update(
+                    _pick(effective, "agent model"), model_source="launch_receipt"
+                )
+        activity = row.get("lastActivityAt") or row.get("updatedAt")
+        row["seconds_since_last_observation"] = _duration(activity, now)
         end = _timestamp(row.get("completedAt"))
         if end is None and row["status"] in (
             "pending",
@@ -519,6 +503,21 @@ def status_snapshot(
     except (HarnessError, OSError):
         admission.update(status="unavailable", reason="admission_unavailable")
     run = orchestration["run_metadata"]
+    activity = [
+        date
+        for value in (
+            recorded.get("saved_at"),
+            run.get("updatedAt"),
+            run.get("updated_at"),
+            *(row.get("timestamp") for row in history),
+            *(row.get("updatedAt") for row in orchestration["tasks"]),
+            *(
+                row.get("lastActivityAt") or row.get("updatedAt")
+                for row in orchestration["workers"]
+            ),
+        )
+        if (date := _timestamp(value)) is not None
+    ]
     return {
         "schema": 1,
         "project": config.project,
@@ -531,6 +530,7 @@ def status_snapshot(
         "next_action": recorded.get("next_action"),
         "checkpoint": saved,
         "orchestration": orchestration,
+        "last_activity_at": max(activity).isoformat() if activity else None,
         "duration_seconds": _duration(
             run.get("created_at") or run.get("createdAt"), now
         ),
@@ -630,6 +630,7 @@ def render_report(snapshot: dict[str, Any], format: str) -> str:
                 {
                     **snapshot.get("progress", {}),
                     "Duração do Run (s)": snapshot.get("duration_seconds"),
+                    "Última atividade conhecida": snapshot.get("last_activity_at"),
                 },
             ),
             _section("Orquestração", snapshot.get("orchestration")),
@@ -639,6 +640,7 @@ def render_report(snapshot: dict[str, Any], format: str) -> str:
             _section("Workers gerenciados", snapshot.get("managed_workers")),
             _section("Recursos locais", snapshot.get("resources")),
             _section("Admissão", snapshot.get("admission")),
+            _section("Limites de provedor", snapshot.get("provider_limits")),
             _section("Último checkpoint", snapshot.get("checkpoint")),
         )
     )

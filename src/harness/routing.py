@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -169,6 +169,7 @@ def resolve_route(
     risk: str,
     available_agents: set[str],
     catalog: Callable[[str], list[Model]],
+    unavailable: Mapping[str, str] | None = None,
 ) -> Route:
     """Select the cheapest permitted and verifiable candidate in the role policy."""
     if not project.is_dir():
@@ -177,17 +178,24 @@ def resolve_route(
     complexity_level = _level(complexity, "complexity")
     risk_level = _level(risk, "risk")
     policy = _load_policy(project)
+    paused = unavailable or {}
     candidates = policy.roles.get(role)
     if candidates is None:
         if policy.default_agent is None:
             raise RouteNotConfigured(
                 "Nenhuma rota nem agente padrão configurado para a especialidade."
             )
-        if policy.default_agent not in available_agents:
+        if (
+            policy.default_agent not in available_agents
+            or policy.default_agent in paused
+        ):
             raise RouteUnavailable(
                 (
                     RouteAlternative(
-                        policy.default_agent, None, None, "agente indisponível no host"
+                        policy.default_agent,
+                        None,
+                        None,
+                        paused.get(policy.default_agent, "agente indisponível no host"),
                     ),
                 )
             )
@@ -204,6 +212,8 @@ def resolve_route(
             reason = "fora dos limites de complexidade ou risco"
         elif candidate.agent not in available_agents:
             reason = "agente indisponível no host"
+        elif candidate.agent in paused:
+            reason = paused[candidate.agent]
         elif selected is not None:
             reason = "rota anterior selecionada por custo e ordem"
         elif candidate.model is None:

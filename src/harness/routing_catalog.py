@@ -6,7 +6,10 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +52,11 @@ def _run(
     return result
 
 
-async def _codex_catalog(project: Path, executable: str) -> list[Model]:
+_CodexRequest = Callable[[str, dict[str, object]], Awaitable[dict[str, Any]]]
+
+
+@asynccontextmanager
+async def _codex_rpc(project: Path, executable: str) -> AsyncIterator[_CodexRequest]:
     process = await asyncio.create_subprocess_exec(
         executable,
         "app-server",
@@ -101,6 +108,19 @@ async def _codex_catalog(project: Path, executable: str) -> list[Model]:
                 "Codex sem conta OpenAI verificável neste contexto"
             )
 
+        yield request
+    finally:
+        stdin.close()
+        try:
+            await asyncio.wait_for(process.communicate(), timeout=1)
+        except TimeoutError:
+            if process.returncode is None:
+                process.kill()
+            await process.communicate()
+
+
+async def _codex_catalog(project: Path, executable: str) -> list[Model]:
+    async with _codex_rpc(project, executable) as request:
         models: list[Model] = []
         cursors: set[str] = set()
         params: dict[str, object] = {"limit": 20, "includeHidden": False}
@@ -144,14 +164,63 @@ async def _codex_catalog(project: Path, executable: str) -> list[Model]:
                 )
             cursors.add(cursor)
             params["cursor"] = cursor
-    finally:
-        stdin.close()
-        try:
-            await asyncio.wait_for(process.communicate(), timeout=1)
-        except TimeoutError:
-            if process.returncode is None:
-                process.kill()
-            await process.communicate()
+
+
+async def _codex_rate_limits(project: Path, executable: str) -> dict[str, Any]:
+    async with asyncio.timeout(_TIMEOUT), _codex_rpc(project, executable) as request:
+        return await request("account/rateLimits/read", {})
+
+
+def codex_quota(project: Path) -> dict[str, object]:
+    """Report only the generic launch bucket, without account or credit metadata."""
+    executable = shutil.which("codex")
+    if executable is None:
+        raise CatalogUnavailable("CLI codex ausente do PATH no host")
+    try:
+        response = asyncio.run(
+            _codex_rate_limits(project, str(Path(executable).resolve()))
+        )
+        buckets = response.get("rateLimitsByLimitId")
+        bucket = buckets.get("codex") if isinstance(buckets, dict) else None
+        if bucket is None:
+            candidate = response.get("rateLimits")
+            if isinstance(candidate, dict) and candidate.get("limitId") in (
+                None,
+                "codex",
+            ):
+                bucket = candidate
+        windows = []
+        if isinstance(bucket, dict):
+            for field in ("primary", "secondary"):
+                window = bucket.get(field)
+                if window is None:
+                    continue
+                if not isinstance(window, dict) or type(
+                    window.get("usedPercent")
+                ) not in (
+                    int,
+                    float,
+                ):
+                    raise ValueError
+                windows.append(window)
+        if not windows:
+            raise ValueError
+        exhausted = [window for window in windows if window["usedPercent"] >= 100]
+        resets = [
+            datetime.fromtimestamp(window["resetsAt"], UTC)
+            for window in exhausted
+            if type(window.get("resetsAt")) is int
+        ]
+    except (OSError, ValueError, OverflowError, RecursionError, TimeoutError):
+        raise CatalogUnavailable(
+            "limite padrão do Codex indisponível ou incompatível"
+        ) from None
+    return {
+        "agent": "codex",
+        "source": "runtime",
+        "exhausted": bool(exhausted),
+        "renews_at": max(resets).isoformat() if resets else None,
+    }
 
 
 def _opencode_catalog(project: Path, executable: str) -> list[Model]:

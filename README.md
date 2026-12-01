@@ -83,3 +83,5 @@ O checkpoint fica no diretório Git comum do projeto, acessível por worktrees v
 Consulte a [especificação](SPEC.md) para os contratos e os [critérios de aceite](ACCEPTANCE.md) para executar a suíte do MVP.
 
 Para coordenar agentes no Serve, consulte a [integração Orca](docs/orca.md), a [política de roteamento](docs/routing.md) e os [limites de admissão](docs/admission.md). O adaptador é independente dos comandos locais de instalação e validação.
+
+Use `harness status --json` para verificar o andamento e `harness recover --dry-run --json` para diagnosticar a retomada. Confira a [transferência de checkpoints e recuperação](docs/recovery.md), os [relatórios e notas](docs/dashboard.md) e o [log local de eventos](docs/events.md).

@@ -13,6 +13,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from .delegation import Brief, areas_overlap, base_commit
+from .event_producers import record_event
 from .local_state import edit_record, read_record
 from .orca import (
     MODEL_SELECTION,
@@ -410,6 +411,16 @@ class Orchestration:
             capacity.reserve_worker(operation)
         except (HarnessError, OSError):
             self.remember_start(operation, {"status": "rejected"})
+            record_event(
+                self.project,
+                "agent_blocked",
+                source="harness",
+                run=run_id,
+                task=task_key,
+                agent=agent,
+                reason="admission_denied",
+                status="blocked",
+            )
             raise
         try:
             with tempfile.NamedTemporaryFile(
@@ -460,6 +471,18 @@ class Orchestration:
             )
             if not error.uncertain:
                 capacity.settle_worker(operation)
+            record_event(
+                self.project,
+                "agent_blocked",
+                source="harness",
+                run=run_id,
+                task=task_key,
+                agent=agent,
+                reason="dispatch_unconfirmed"
+                if error.uncertain
+                else "dispatch_rejected",
+                status="blocked",
+            )
             raise
         launch = result.get("launch")
         effective = launch.get("effective") if isinstance(launch, dict) else None
@@ -495,7 +518,7 @@ class Orchestration:
         )
         if workspace is None or (reported_run is not None and reported_run != run_id):
             status = "unknown"
-        return self.remember_start(
+        stored = self.remember_start(
             operation,
             {
                 "status": "model_mismatch" if mismatch else status,
@@ -507,6 +530,42 @@ class Orchestration:
                 "terminal": receipt_effect(result, "terminal", "agent"),
             },
         )
+        details = {
+            "run": run_id,
+            "task": task,
+            "dispatch": dispatch,
+            "agent": agent,
+            "model": effective.get("model") if effective else None,
+            "evidence": "runtime_receipt",
+        }
+        record_event(
+            self.project, "task_created", source="runtime", status="created", **details
+        )
+        if state == "ready":
+            record_event(
+                self.project,
+                "agent_started",
+                source="runtime",
+                status="ready",
+                **details,
+            )
+            record_event(
+                self.project,
+                "task_dispatched",
+                source="runtime",
+                status="dispatched",
+                **details,
+            )
+        else:
+            record_event(
+                self.project,
+                "agent_blocked",
+                source="harness",
+                status="pending",
+                reason="dispatch_unconfirmed",
+                **details,
+            )
+        return stored
 
     def scoped_worker(self, dispatch: str) -> tuple[dict[str, Any], dict[str, Any]]:
         matches = [
@@ -676,9 +735,32 @@ class Orchestration:
             )
             raise
         capacity.settle_worker(entry["operation"])
-        return self.remember_start(
+        stored = self.remember_start(
             entry["operation"], {"status": "released", "released_at": now()}
         )
+        details = {
+            "run": entry["run"],
+            "task": entry["task"],
+            "dispatch": dispatch,
+            "revision": head,
+            "evidence": "runtime_receipt",
+        }
+        if status == "completed":
+            record_event(
+                self.project,
+                "task_completed",
+                source="runtime",
+                status="completed",
+                **details,
+            )
+        record_event(
+            self.project,
+            "worker_released",
+            source="runtime",
+            status="released",
+            **details,
+        )
+        return stored
 
     def read_results(self, dispatch: str) -> dict[str, Any]:
         self.scoped_worker(dispatch)

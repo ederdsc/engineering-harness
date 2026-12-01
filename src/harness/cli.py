@@ -5,8 +5,8 @@ import sys
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
+from time import monotonic
 
-from .checkpoint import read_checkpoint, save_checkpoint, worktree_state
 from .config import (
     CONFIG_NAME,
     GATE_NAMES,
@@ -14,13 +14,15 @@ from .config import (
     PROFILES,
     SCHEMA_VERSION,
     read_config,
-    text,
 )
+from .continuity_command import add_continuity_parsers, run_continuity
+from .event_producers import record_event
 from .files import destination, existing
 from .gates import check, validated_directory
 from .installation import bootstrap, install, resource
+from .orca import Orca, OrcaError
 from .orca_command import add_orca_parser, run_orca
-from .project import HarnessError, common_dir, project_root
+from .project import HarnessError, project_root
 
 SKILL_DIRS = {
     "codex": ".agents/skills",
@@ -39,7 +41,10 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     init.add_argument("--mode", choices=MODES)
     init.add_argument("--with-context", action="store_true")
     init.add_argument("--dry-run", action="store_true")
-    commands.add_parser("doctor", help="inspeciona pré-requisitos sem executar gates")
+    doctor = commands.add_parser(
+        "doctor", help="inspeciona pré-requisitos sem executar gates"
+    )
+    doctor.add_argument("--orca", action="store_true")
     commands.add_parser(
         "config", help="mostra configuração validada sem argumentos dos gates"
     )
@@ -54,18 +59,7 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     skill_install.add_argument("--agent", choices=SKILL_DIRS, required=True)
     skill_install.add_argument("--dry-run", action="store_true")
     skill_install.add_argument("names", nargs="*")
-    checkpoint = commands.add_parser(
-        "checkpoint", help="lê ou salva o checkpoint local"
-    )
-    checkpoint_commands = checkpoint.add_subparsers(dest="action", required=True)
-    checkpoint_commands.add_parser("show")
-    save = checkpoint_commands.add_parser("save")
-    save.add_argument("--mission", required=True)
-    save.add_argument("--next", dest="next_action", required=True)
-    save.add_argument("--coordinator")
-    save.add_argument("--evidence", action="append", default=[])
-    save.add_argument("--blocker", action="append", default=[])
-    save.add_argument("--expect-revision", type=int)
+    add_continuity_parsers(commands)
     add_orca_parser(commands)
     return parser
 
@@ -132,6 +126,8 @@ def run(args: argparse.Namespace, pin: str) -> int:
             "configured": True,
         }
         if args.command == "doctor":
+            from .admission import resource_snapshot
+
             missing = []
             for name, gate in config.gates.items():
                 if gate is None or not gate.required:
@@ -143,8 +139,18 @@ def run(args: argparse.Namespace, pin: str) -> int:
                 if not cwd.is_dir() or not shutil.which(executable):
                     missing.append(name)
             data["missing_required_tools"] = missing
+            data["resources"] = resource_snapshot(root)
+            orca_ready = True
+            if args.orca:
+                try:
+                    runtime = Orca(root).probe()
+                    orca_ready = runtime.ready
+                    data["orca"] = runtime.json()
+                except OrcaError as error:
+                    orca_ready = False
+                    data["orca"] = {"ready": False, "reason": error.code}
             print_json(data)
-            return int(bool(missing))
+            return int(bool(missing) or not orca_ready)
         data["gates"] = {
             name: {
                 "required": gate.required,
@@ -164,7 +170,29 @@ def run(args: argparse.Namespace, pin: str) -> int:
         )
         return 0
     if args.command == "check":
-        code, results = check(root, config, args.gate, args.json)
+        started = monotonic()
+        record_event(root, "validation_started", source="harness", gate=args.gate)
+        try:
+            code, results = check(root, config, args.gate, args.json)
+        except (HarnessError, OSError):
+            record_event(
+                root,
+                "validation_failed",
+                source="harness",
+                gate=args.gate,
+                status="invalid_configuration",
+                duration_seconds=monotonic() - started,
+            )
+            raise
+        record_event(
+            root,
+            "validation_failed" if code else "validation_passed",
+            source="harness",
+            gate=args.gate,
+            status="failed" if code else "passed",
+            duration_seconds=monotonic() - started,
+            gates=[asdict(result) for result in results],
+        )
         if args.json:
             print_json(
                 {
@@ -179,35 +207,7 @@ def run(args: argparse.Namespace, pin: str) -> int:
                     f"{result.gate}: {result.status} ({result.duration_seconds:.4f}s)"
                 )
         return code
-    if args.action == "show":
-        checkpoint = read_checkpoint(common_dir(root), config.project)
-        if checkpoint is None:
-            print_json({"checkpoint": None})
-            return 1
-        current = worktree_state(root)
-        print_json(
-            {
-                "checkpoint": checkpoint,
-                "current": current,
-                "same_git_summary": all(
-                    value == checkpoint.get(key) for key, value in current.items()
-                ),
-            }
-        )
-        return 0
-    print_json(
-        save_checkpoint(
-            root,
-            config.project,
-            text(args.mission, "mission"),
-            text(args.next_action, "next"),
-            args.coordinator,
-            args.evidence,
-            args.blocker,
-            args.expect_revision,
-        )
-    )
-    return 0
+    return run_continuity(args, root, config, print_json)
 
 
 def main() -> int:

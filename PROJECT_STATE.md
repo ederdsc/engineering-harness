@@ -5,18 +5,18 @@
 | Campo | Estado |
 | --- | --- |
 | Data do checkpoint | 2026-12-01 |
-| Marco atual | Fase 3 aceita. MVP 0.1.0 preservado. |
+| Marco atual | Fases 3 e 4 aceitas. MVP 0.1.0 preservado. |
 | Git | `f9361db` registra o MVP revalidado em `main`. Repositório local sem remoto. |
 | Goal | Implementar e validar Fases 3, 4 e 5, fechando cada fase antes de avançar. |
-| Orca | Run `run_da81c8a468d1`. Roteamento integrado em `c8f8f76` e admissão em `7522735`. Os dois workers foram liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. |
-| Fases | Fases 1 a 3 concluídas. Fase 4 autorizada pelo aceite anterior. Fase 5 aguarda validação da Fase 4. |
+| Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
+| Fases | Fases 1 a 4 concluídas. Fase 5 autorizada pelo aceite da Fase 4. |
 
 ## Decisões aprovadas
 
 - MVP termina na Fase 2 e exige piloto Python verificado com os mesmos gates no terminal e no CI.
 - Core Python com configuração YAML, instruções Markdown, dependências bloqueadas e versão fixada por projeto. Orca e os provedores entram como adaptadores opcionais.
 - Retomada usa o diretório Git comum no mesmo host e exportação/importação explícita entre hosts, com reconciliação antes de agir.
-- O Goal inclui checkpoints locais persistentes a pedido do usuário. A exportação entre hosts, a reconciliação com o Orca e as demais capacidades de recuperação permanecem na Fase 4.
+- O checkpoint de esquema 2 inclui evidências Git, gate e Orca, com leitura do esquema 1. A retomada é assistida. O lock local protege o checkout Git comum e o Orca controla a autoridade do Run. Eventos e relatórios usam metadados selecionados.
 
 ## Evidências e pendências
 
@@ -25,6 +25,10 @@
 - O limite de uso interrompeu os dois workers. Após a retomada autorizada, os mesmos Dispatches voltaram a trabalhar. Os catálogos consultados neste host retornaram 10 modelos Codex, 13 seletores Claude Code com SDK opcional 0.2.189 e 29 modelos OpenCode Go. Esses números são evidência do catálogo observado e podem mudar com a conta e o ambiente.
 - A revisão independente do adaptador confirmou a necessidade de `worker-start --full`, escopo no Git real e registro de operações incertas antes de repetir uma mutação. Os testes do adaptador usam recibos separados dos testes reais no Serve.
 - F3-A–F3-F verificados. `pytest -q tests/phase3/ -m 'not orca_live'` aprovou 61 testes. A regressão completa aprovou 88 testes com os toolchains do MVP, além de Ruff, mypy e wheel. O smoke teve uma execução real aprovada no Orca Serve 1.4.278 em clone Git descartável. O recibo e a projeção do worker confirmaram `gpt-6.2-sol`, solicitado pela política. O canário chegou pelo Dispatch, e o adaptador liberou o terminal preservando a revisão Git e o worktree.
+- Fase 4, Run `run_31823fdde3d2`: log de eventos integrado em `7fb34bf` e dashboard em `cef780e`. Os dois Dispatches `ctx_9fcebe3fa294` e `ctx_733f0ca6a53a` constam como liberados. A revisão de continuidade identificou as corridas de autoridade entre validação e delegação. O mesmo lock passou a proteger delegação e aceite do handoff, com testes de concorrência.
+- F4-A–F4-C exercitados com transferência entre checkouts, leitura entre worktrees, corrupção, escrita interrompida, atualização concorrente, divergência Git, Orca indisponível e outro coordenador. A validação focada (Fase 4 e checkpoints do MVP) executou 56 testes com sucesso.
+- F4-D exercitado no Run descartável `run_724365ed7374`. Checkpoint de esquema 2 registrou gate `lint` aprovado e worker liberado. `status --json` projetou `gpt-6.2-sol` do recibo de criação. `recover --dry-run` confirmou retomada sem bloqueios. O recibo de `orca file open` devolveu `kind=markdown` e `opened=true` para `CURRENT_MISSION.md`. O probe real do Codex devolveu `exhausted=false`. Backoff e persistência com saturação foram testados em simulação.
+- Regressão da Fase 4 passou com 141 testes, além de Ruff, verificação de formatação, mypy e build do wheel. O smoke Orca é executado e reportado separadamente.
 - Ambiente observado em desenvolvimento: Debian 13, Python 3.13.5, Git 2.47.3, `uv` 0.12.9, Node 24.20.0, Java 17 e Docker Compose 5.5.0. Rust e Cargo estavam ausentes do `PATH` da sessão. Validar toolchains de fixture na Fase 2.
 - Orca 1.4.278 respondeu a status, inventário, consulta de worktree e guias. A revisão independente identificou corridas de instalação e revalidação de diretórios entre gates. O instalador foi corrigido e os testes de regressão cobrem colisão de perfil e mudança do diretório entre gates.
 - A segunda revisão verificou gates e checkpoints. Os testes de regressão cobrem gate inaplicável, XML opcional inválido, timeout de YAML fora do formato e identidade comum quando dois worktrees são inicializados separadamente.
@@ -35,11 +39,11 @@
 - `uv sync --locked`, Ruff, formatação, mypy e `uv run --locked pytest -q -m 'not orca_live'` passaram na revisão final, com 27 testes. `uv run --locked harness check all --json` aprovou lint, typecheck, testes unitários e build. A suíte exercitou também `integration`, `e2e` e `security` com configuração explícita em fixture.
 - `checkpoint save` e `checkpoint show` preservaram o registro deste repositório no diretório Git comum. A suíte comprovou leitura entre worktrees, inicialização independente por worktree e detecção de conflito de revisão.
 - Nenhuma infraestrutura ou configuração global foi alterada durante a inspeção. Os comandos de aceitação da implementação estão definidos no [ACCEPTANCE.md](ACCEPTANCE.md).
-- Verificação documental concluída. Os links locais resolvem, todas as fases têm critérios e comandos de aceite, e a árvore de trabalho contém apenas os cinco documentos solicitados.
+- Na entrega inicial de planejamento, os links locais resolveram e todas as fases receberam critérios e comandos de aceite.
 
 ## Checkpoint para a próxima sessão
 
 - **Missão** — construir o Engineering Harness conforme o [SPEC.md](SPEC.md), mantendo o core independente de agentes e orquestradores.
-- **Próximo recorte** — implementar e validar os checkpoints ampliados, o log de eventos e o diagnóstico de recuperação da Fase 4 antes de iniciar a Fase 5.
+- **Próximo recorte** — implementar avaliações, pilotos e distribuição privada, com preview de atualização e rollback.
 - **Antes de escrever** — conferir `git status --short --branch`, inspecionar alterações existentes e reler os critérios do recorte. Se a tarefa depender de Orca, consultar seu estado e reconciliar Run, tarefas e Dispatches.
 - **Ao encerrar** — registrar objetivo, fase, coordenador, Run se houver, tarefas, workers, branches, worktrees, commits, comandos e evidências, bloqueios e próximas ações. Atualizar o marco após verificar os critérios aplicáveis.
