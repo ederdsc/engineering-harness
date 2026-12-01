@@ -21,10 +21,10 @@ O produto é uma CLI com configuração YAML, documentação Markdown e adaptado
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `src/harness/` | CLI, resolução da raiz Git, configuração, políticas e execução de gates. Recebe adaptadores opcionais e persistência à medida que as fases os exigirem. |
+| `src/harness/` | CLI, resolução da raiz Git, configuração, políticas, execução de gates, adaptadores opcionais e persistência local. |
 | Recursos do pacote | Templates, workflows, perfis, skills e scripts auxiliares quando necessários. Incluir os recursos na distribuição. |
 | `tests/` | Testes unitários, testes de contrato, fixtures de projetos e cenários de ponta a ponta. |
-| `docs/` e `evals/` | Operação e arquitetura em `docs/`, quando houver material além dos documentos de raiz. Cenários e execução de avaliações em `evals/` a partir da Fase 5. |
+| `docs/` e `evals/` | Operação, adoção e arquitetura em `docs/`. Cenários e execução de avaliações em `evals/`. |
 
 Usar Python 3.11 ou superior, `argparse`, biblioteca padrão e PyYAML com carregamento seguro. Distribuir com `pyproject.toml` e `uv.lock`. Usar `uv`, `pytest`, Ruff e mypy para desenvolvimento e validação. Git é necessário para operar sobre projetos. O runtime do projeto e suas ferramentas de teste são dependências do perfil escolhido. Docker Compose, PostgreSQL e Redis entram apenas nos cenários que exigem serviços. Orca e CLIs dos agentes são opcionais para o core.
 
@@ -67,6 +67,12 @@ Cada gate tem argumentos estruturados, diretório, timeout e obrigatoriedade. Ex
 - O MVP oferece `checkpoint save` e `checkpoint show` no diretório Git comum, com esquema versionado, escrita atômica e bloqueio local. Registrar projeto, missão, coordenador opcional, resumo Git, evidências, bloqueios e próxima ação. O comando de leitura mostra o resumo salvo e o atual. Permitir leitura por sessões autorizadas com acesso ao checkout. Na Fase 4, ampliar o estado para Run, tarefas e workers, com exportação e importação explícitas para outro host.
 - `harness recover` começa em leitura e compara checkpoint, Git e, quando aplicável, Orca. Tratar caminhos e IDs importados como referências a verificar. Divergência ou estado de execução incerto bloqueiam novas ações. Receber um checkpoint ou conversa jamais concede propriedade de um Run. Vincular ou transferir coordenação exige a operação autorizada no Orca.
 - `harness status` mostra projeto, tarefas, agentes ativos, progresso, bloqueios, gates, recursos do ambiente e checkpoint. `harness report` oferece JSON e Markdown, adequados para consumo externo e para notas abertas ao lado dos terminais. Manter dados sensíveis fora de checkpoints e relatórios.
+
+### Avaliações e distribuição
+
+- Executar localmente comparações pareadas com o mesmo estado Git de partida, brief, critérios e limites. Registrar o método, os resultados observados e as medições indisponíveis. Avaliação com modelos requer conta, tarefa e orçamento autorizados. O benchmark determinístico valida o executor e a capacidade de observar regressões e retomadas.
+- Versionar núcleo e pins em SemVer. Versionar separadamente a configuração, os checkpoints, os relatórios e a edição dos templates. As capacidades do adaptador são negociadas com o runtime.
+- Construir wheels da revisão Git aprovada e registrar SHA-256 e origem. A atualização altera somente o pin depois de aprovação explícita do preview. O rollback valida os hashes e a compatibilidade do pin anterior. Orientar a transição do estado local ao instalar uma versão cujo leitor não entende o esquema ativo. [Distribuição e compatibilidade](docs/releases.md)
 
 ## Princípios de segurança e verificação
 
