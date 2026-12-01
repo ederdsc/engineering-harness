@@ -19,16 +19,11 @@ from .continuity_command import add_continuity_parsers, run_continuity
 from .event_producers import record_event
 from .files import destination, existing
 from .gates import check, validated_directory
-from .installation import bootstrap, install, resource
+from .installation import SKILL_DIRS, bootstrap, install, resource
 from .orca import Orca, OrcaError
 from .orca_command import add_orca_parser, run_orca
 from .project import HarnessError, project_root
-
-SKILL_DIRS = {
-    "codex": ".agents/skills",
-    "claude": ".claude/skills",
-    "opencode": ".opencode/skills",
-}
+from .update import add_update_parser, update
 
 
 def cli(version_pin: str) -> argparse.ArgumentParser:
@@ -61,6 +56,7 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     skill_install.add_argument("names", nargs="*")
     add_continuity_parsers(commands)
     add_orca_parser(commands)
+    add_update_parser(commands)
     return parser
 
 
@@ -104,6 +100,9 @@ def run(args: argparse.Namespace, pin: str) -> int:
         )
         return 0
     root = project_root(args.project)
+    if args.command == "update":
+        print_json(update(root, pin, args))
+        return 0
     if args.command == "init":
         return print_install(
             bootstrap(

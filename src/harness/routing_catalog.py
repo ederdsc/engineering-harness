@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -94,7 +95,12 @@ async def _codex_rpc(project: Path, executable: str) -> AsyncIterator[_CodexRequ
     try:
         await request(
             "initialize",
-            {"clientInfo": {"name": "engineering_harness", "version": "0.1.0"}},
+            {
+                "clientInfo": {
+                    "name": "engineering_harness",
+                    "version": version("engineering-harness"),
+                }
+            },
         )
         await send({"method": "initialized"})
         account = (await request("account/read", {"refreshToken": False})).get(

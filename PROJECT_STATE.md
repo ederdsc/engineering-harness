@@ -5,11 +5,12 @@
 | Campo | Estado |
 | --- | --- |
 | Data do checkpoint | 2026-12-01 |
-| Marco atual | Fases 3 e 4 aceitas. MVP 0.1.0 preservado. |
+| Marco atual | Fase 4 aceita em `30f4535`. Fase 5 em execução. MVP preservado em `f9361db`. |
 | Git | `f9361db` registra o MVP revalidado em `main`. Repositório local sem remoto. |
 | Goal | Implementar e validar Fases 3, 4 e 5, fechando cada fase antes de avançar. |
 | Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
 | Fases | Fases 1 a 4 concluídas. Fase 5 autorizada pelo aceite da Fase 4. |
+| Run Fase 5 | `run_faae85b67a48`. Avaliações no Dispatch `ctx_6e95a1670f64` e pilotos no `ctx_01499e9e74dd`, em worktrees separados. |
 
 ## Decisões aprovadas
 
@@ -17,6 +18,7 @@
 - Core Python com configuração YAML, instruções Markdown, dependências bloqueadas e versão fixada por projeto. Orca e os provedores entram como adaptadores opcionais.
 - Retomada usa o diretório Git comum no mesmo host e exportação/importação explícita entre hosts, com reconciliação antes de agir.
 - O checkpoint de esquema 2 inclui evidências Git, gate e Orca, com leitura do esquema 1. A retomada é assistida. O lock local protege o checkout Git comum e o Orca controla a autoridade do Run. Eventos e relatórios usam metadados selecionados.
+- A candidata local usa SemVer `0.2.0`. O atualizador troca somente o pin com hash revisado e guarda um recibo de rollback. A distribuição usa wheel, SHA-256 e revisão Git, com ambientes separados para cada pin.
 
 ## Evidências e pendências
 
@@ -29,6 +31,7 @@
 - F4-A–F4-C exercitados com transferência entre checkouts, leitura entre worktrees, corrupção, escrita interrompida, atualização concorrente, divergência Git, Orca indisponível e outro coordenador. A validação focada (Fase 4 e checkpoints do MVP) executou 56 testes com sucesso.
 - F4-D exercitado no Run descartável `run_724365ed7374`. Checkpoint de esquema 2 registrou gate `lint` aprovado e worker liberado. `status --json` projetou `gpt-6.2-sol` do recibo de criação. `recover --dry-run` confirmou retomada sem bloqueios. O recibo de `orca file open` devolveu `kind=markdown` e `opened=true` para `CURRENT_MISSION.md`. O probe real do Codex devolveu `exhausted=false`. Backoff e persistência com saturação foram testados em simulação.
 - Regressão da Fase 4 passou com 141 testes, além de Ruff, verificação de formatação, mypy e build do wheel. O smoke Orca é executado e reportado separadamente.
+- Os oito testes iniciais de atualização passaram. Exercitam preview, preservação de conteúdo e permissões, rollback, corrida, interrupção, migração incompatível e symlink. Instalação e migração com dois wheels reais pendentes nesta etapa.
 - Ambiente observado em desenvolvimento: Debian 13, Python 3.13.5, Git 2.47.3, `uv` 0.12.9, Node 24.20.0, Java 17 e Docker Compose 5.5.0. Rust e Cargo estavam ausentes do `PATH` da sessão. Validar toolchains de fixture na Fase 2.
 - Orca 1.4.278 respondeu a status, inventário, consulta de worktree e guias. A revisão independente identificou corridas de instalação e revalidação de diretórios entre gates. O instalador foi corrigido e os testes de regressão cobrem colisão de perfil e mudança do diretório entre gates.
 - A segunda revisão verificou gates e checkpoints. Os testes de regressão cobrem gate inaplicável, XML opcional inválido, timeout de YAML fora do formato e identidade comum quando dois worktrees são inicializados separadamente.

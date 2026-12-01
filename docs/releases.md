@@ -1,0 +1,60 @@
+# Distribuição e atualização
+
+Cada projeto fixa a versão do pacote em `harness.yaml`. Instale um wheel ou use um checkout do repositório privado na revisão Git aprovada. Fixe também a origem e o SHA no CI. Use ambientes independentes para manter vários pins no mesmo host ou testar uma migração.
+
+## Artefato privado
+
+No checkout do Harness, selecione um SHA ou tag de confiança. O script constrói a partir dos arquivos versionados na referência e registra o SHA resolvido. Forneça um diretório de saída novo, com diretório pai já existente.
+
+```bash
+scripts/build-release "$HARNESS_COMMIT" "$ARTEFATOS" --offline
+(cd "$ARTEFATOS" && sha256sum --strict --check SHA256SUMS)
+test "$(cat "$ARTEFATOS/SOURCE_COMMIT")" = "$HARNESS_COMMIT"
+uv venv "$HARNESS_VENV"
+uv pip install --python "$HARNESS_VENV/bin/python" "$ARTEFATOS"/engineering_harness-*.whl
+"$HARNESS_VENV/bin/harness" --version
+```
+
+A opção `--offline` exige que as dependências de build já estejam acessíveis pelo cache local. A instalação requer PyYAML em uma origem de dependências aprovada. Para instalação offline, disponibilize o wheel correspondente de PyYAML no diretório de dependências aprovado e acrescente `--no-index --find-links "$DEPENDENCIAS"` ao `uv pip install`. Valide o checksum de dependências por sua política. O checksum e a referência Git do release devem ser recebidos de uma origem confiável. O script registra integridade do artefato e sua origem declarada. O registro local continua sujeito à confiança no repositório e no trust store do host.
+
+## Migração de 0.1.0 para 0.2.0
+
+Prepare o binário candidato em outro ambiente e execute os passos em um checkout de teste primeiro. O comando de atualização é executado pelo **binário 0.2.0**, que conhece a migração. Confira `previous`, `target` e `documents` no preview. O exemplo usa `jq` para extrair o hash do plano que acabou de ser revisado.
+
+```bash
+candidate="$HARNESS_VENV/bin/harness"
+"$candidate" --project "$PROJETO" update --dry-run >"$PLANO"
+cat "$PLANO"
+hash=$(jq -er '.expected_sha256' "$PLANO")
+"$candidate" --project "$PROJETO" update --apply --expect-sha256 "$hash"
+"$candidate" --project "$PROJETO" config
+"$candidate" --project "$PROJETO" check all --json
+```
+
+O preview é somente leitura e mostra a transição de pin com hashes. A aplicação exige o hash revisado e altera apenas o escalar `harness_version` no YAML. O texto restante, comentários, permissões do arquivo e documentos do projeto são preservados. Em `documents`, `preservado_divergente` inclui customizações e arquivos diferentes da edição distribuída. O `AGENTS.md` sempre aparece como conteúdo do projeto, inclusive quando foi criado pelo template. Skills instaladas são cópias pertencentes ao projeto e têm adoção ou atualização explícita. Perfis, workflows, templates e catálogo embutidos pertencem ao wheel.
+
+## Rollback
+
+```bash
+"$candidate" --project "$PROJETO" update --rollback --dry-run >"$PLANO"
+cat "$PLANO"
+hash=$(jq -er '.expected_sha256' "$PLANO")
+"$candidate" --project "$PROJETO" update --rollback --apply --expect-sha256 "$hash"
+"$HARNESS_ANTERIOR/bin/harness" --project "$PROJETO" config
+```
+
+O recibo de rollback é gravado no diretório Git comum antes da alteração, com hashes e versões. A aplicação compara o conteúdo revisado antes de escrever. Se o YAML tiver sido editado depois da atualização, revise as mudanças no Git e reconcilie manualmente o pin. Para abrir o projeto depois do rollback, use o binário anterior. Checkpoints, eventos e políticas de agentes do estado local continuam independentes do pin. Preserve a exportação dos checkpoints de esquema 2 se uma ferramenta anterior precisar voltar a gravar seu próprio estado.
+
+## Compatibilidade
+
+| Componente | 0.1.0 | 0.2.0 |
+| --- | --- | --- |
+| Pacote e pin SemVer | `0.1.0` | `0.2.0` |
+| Configuração `harness.yaml` | Esquema 1 | Esquema 1 |
+| Checkpoint | Escreve e lê 1 | Escreve 2 e lê 1 e 2 |
+| Report JSON e eventos | Ausentes | Esquema 1 |
+| Templates copiados | Edição 1 | Edição 1 |
+| Orca | Opcional, sem adaptador | Negocia `orchestration.contract.v1` e recursos anunciados |
+| Model Routing | Ausente | Política de esquema 1. Catálogo por adaptador disponível |
+
+Mudanças futuras de esquema exigem testes de compatibilidade e migração explícita. Um checkout que ainda utiliza 0.1.0 pode permanecer naquela versão e no esquema de checkpoint original. [Histórico](../CHANGELOG.md) · [Orca](orca.md) · [Recuperação](recovery.md)

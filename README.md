@@ -1,8 +1,10 @@
 # Engineering Harness
 
-CLI de adoção incremental para organizar contexto, selecionar workflows e executar quality gates de projetos Git. O MVP roda em Linux, com Debian como ambiente de referência. Precisa de Git, Python 3.11+ e `uv`. Orca e credenciais de modelos são opcionais. Cada perfil requer as ferramentas do projeto escolhido.
+CLI de adoção incremental para organizar contexto, selecionar workflows e executar quality gates de projetos Git. O Debian é o ambiente de referência. A instalação exige Git, Python 3.11+ e `uv`. Orca e credenciais de modelos são opcionais. Cada perfil requer as ferramentas do projeto escolhido.
 
 ## Instalar de um checkout fixado
+
+Também é possível instalar um wheel em ambiente isolado. Use a [distribuição privada e atualização](docs/releases.md) para verificar o artefato, migrar um projeto 0.1.0 e executar rollback.
 
 Use um checkout separado do Harness na revisão aprovada. Após o primeiro commit ou release do projeto, obtenha o SHA com `git rev-parse HEAD` no checkout de origem. Use o mesmo SHA em desenvolvimento e CI. O exemplo considera uma origem Git local e um projeto consumidor que já é um checkout Git.
 
@@ -80,7 +82,7 @@ Os clientes de instalação aceitos são `codex`, `claude` e `opencode`. A insta
 
 O checkpoint fica no diretório Git comum do projeto, acessível por worktrees vinculados. Registre referências e evidências sem dados sensíveis. `show` apresenta o estado salvo e o resumo Git atual. Passe `--expect-revision` no salvamento para detectar atualizações concorrentes. Use o próximo passo registrado somente depois de conferir o Git e o contexto real.
 
-Consulte a [especificação](SPEC.md) para os contratos e os [critérios de aceite](ACCEPTANCE.md) para executar a suíte do MVP.
+Consulte a [especificação](SPEC.md) para os contratos e os [critérios de aceite](ACCEPTANCE.md) para executar a suíte.
 
 Para coordenar agentes no Serve, consulte a [integração Orca](docs/orca.md), a [política de roteamento](docs/routing.md) e os [limites de admissão](docs/admission.md). O adaptador é independente dos comandos locais de instalação e validação.
 

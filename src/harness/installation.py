@@ -10,6 +10,11 @@ from .files import create_file, destination, existing, read_file
 from .project import HarnessError, common_dir
 
 RESOURCES = files("harness").joinpath("resources")
+SKILL_DIRS = {
+    "codex": ".agents/skills",
+    "claude": ".claude/skills",
+    "opencode": ".opencode/skills",
+}
 CONTEXT_DOCS = (
     ("docs/REQUIREMENTS.md", "Requisitos"),
     ("docs/ARCHITECTURE.md", "Arquitetura"),

@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ def configure(project: Path, gates: dict) -> None:
         yaml.safe_dump(
             {
                 "schema": 1,
-                "harness_version": "0.1.0",
+                "harness_version": version("engineering-harness"),
                 "project": "tests",
                 "profile": "custom",
                 "mode": "quick",

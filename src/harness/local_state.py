@@ -40,13 +40,17 @@ def read_record(project: Path, filename: str) -> dict[str, Any] | None:
     return record
 
 
-def atomic_write(parent: int, filename: str, data: bytes) -> None:
+def atomic_write(
+    parent: int, filename: str, data: bytes, *, mode: int | None = None
+) -> None:
     scratch = f".harness-{uuid4().hex}.tmp"
     fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
+            if mode is not None:
+                os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
         os.replace(scratch, filename, src_dir_fd=parent, dst_dir_fd=parent)
         os.fsync(parent)
