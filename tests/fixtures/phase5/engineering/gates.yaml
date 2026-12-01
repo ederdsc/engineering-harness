@@ -8,3 +8,8 @@ unit:
 integration:
   argv: [python, -m, pytest, -q, test_reservations.py, '--junitxml={report}']
   evidence: junit
+e2e:
+  argv: [python, -m, pytest, -q, test_cli.py, '--junitxml={report}']
+  evidence: junit
+security:
+  argv: [python, -m, pytest, -q, test_security.py]

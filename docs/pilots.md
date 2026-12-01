@@ -30,19 +30,25 @@ O entrypoint usa `uv run --project <checkout-do-harness> --locked` para executar
 | `quick` | `0` | `check.result.gates` registra `unit` aprovado com JUnit produzido pelo Pytest. |
 | `quick red` | `1` | O Pytest retorna `0` com todos os casos pulados. O Harness lê o JUnit e registra `test_evidence_missing` no gate obrigatório. |
 | `feature` | `0` | `git` registra o commit base, o candidato, o resultado de `git diff --check` e o commit integrado. `check` e `integrated_check` registram `lint`, `unit`, `integration` e `e2e` aprovados antes e depois do fast-forward. |
-| `engineering` | `0` | Os gates `lint`, `typecheck`, `unit` e `integration` passam. O JSON inclui plano de revisão, checkpoint compartilhado, diagnóstico bloqueado, confirmação da retomada, status e relatórios. |
+| `engineering` | `0` | Os gates `lint`, `typecheck`, `unit`, `integration`, `e2e` e `security` passam. O JSON inclui plano de revisão, checkpoint compartilhado, diagnóstico bloqueado, confirmação da retomada, status e relatórios. |
 | `engineering red` | `1` | A variante insere um `commit()` logo após atualizar o estoque. O trigger SQLite rejeita o registro da reserva e o teste de rollback detecta que o estoque foi alterado. `integration` retorna `1` e `status` registra `validation_failed`. Lint, tipos e unit passam. |
 
 ## Isolamento e cobertura
 
 O piloto Feature usa uma aplicação WSGI com API, HTML gerado no servidor e acesso SQLite em módulos distintos. O cliente de teste constrói a requisição em memória, valida o contrato WSGI com `wsgiref.validate`, lê os campos do formulário HTML e segue o redirecionamento real da aplicação. Assim o gate `e2e` abrange formulário, rota, banco e resposta renderizada. Navegador, rede HTTP e serviço externo ficam fora desse teste.
 
-O piloto Engineering separa política de estoque, armazenamento e serviço de reserva. O serviço usa uma transação SQLite com `BEGIN IMMEDIATE` para serializar as escritas. A integração abre conexões reais para conferir estado persistido, repetir uma reserva e induzir erro de escrita com um trigger. O worktree auxiliar lê o checkpoint pelo Git comum. Um arquivo pendente altera seu estado e `recover --dry-run` bloqueia com `worktree_changed`. Ao retirar o arquivo induzido, o diagnóstico libera a retomada e `recover --apply --expect-revision` grava a confirmação local. O relatório mostra a revisão e os resultados por gate. Na projeção atual, a linha agregada `all` pode refletir o evento de início como `running`. Os eventos `validation_passed` e `validation_failed` e as linhas individuais registram o resultado efetivo.
+O piloto Engineering separa política de estoque, armazenamento e serviço de reserva. O serviço usa uma transação SQLite com `BEGIN IMMEDIATE` para serializar as escritas. A integração abre conexões reais para conferir estado persistido, repetir uma reserva e induzir erro de escrita com um trigger. O E2E comprova persistência entre processos do CLI. O gate de segurança verifica que uma quantidade inválida é rejeitada antes de alterar estoque ou registro. O worktree auxiliar lê o checkpoint pelo Git comum. Um arquivo pendente altera seu estado e `recover --dry-run` bloqueia com `worktree_changed`. Ao retirar o arquivo induzido, o diagnóstico libera a retomada e `recover --apply --expect-revision` grava a confirmação local. O relatório mostra a revisão, os resultados por gate e o resultado agregado de `all`.
 
 O `harness orca plan` valida o brief de revisão e seleciona a estratégia `native` localmente, com lista de escrita vazia. A indisponibilidade do executável do Orca é explícita no ambiente dos pilotos. O caso roda com o código real de planejamento e de recuperação, sem mock de resposta do Orca. O smoke obrigatório da Fase 3 verifica o ciclo real de dispatch, leitura e liberação em um Run autorizado e descartável. Execute-o separadamente no ambiente com Orca e um agente autorizado. O requisito de runtime, o método e as evidências anteriores estão nos documentos do projeto. [Critérios do smoke](../ACCEPTANCE.md#fase-3--orca-e-roteamento) · [Estado do projeto](../PROJECT_STATE.md) · [Adaptador Orca](orca.md)
 
+Execute o smoke no checkout do próprio piloto Engineering em uma sessão coordenadora autorizada do Orca. Conclua ou reconcilie outros Runs desse coordenador antes de vinculá-lo ao Run descartável. Defina `HARNESS_ORCA_SMOKE_MODEL` para um seletor confirmado no catálogo do host.
+
 ```bash
-uv run --locked pytest -q tests/phase3/ -m orca_live
+fixture=$(mktemp -d /tmp/harness-orca-smoke.XXXXXX)
+./scripts/phase5-pilots engineering --prepare-orca "$fixture" >"$fixture-prepare.json" &&
+  "${ORCA_CLI_COMMAND:-orca}" repo add --path "$fixture/checkout" --kind git --environment local &&
+  HARNESS_ORCA_SMOKE_PROJECT="$fixture/checkout" XDG_STATE_HOME="$fixture/state" \
+    uv run --locked pytest -q tests/phase3/ -m orca_live
 ```
 
 Os pilotos verificam comportamento e falhas determinísticas em desenvolvimento. Comparações com e sem Harness, medições de custo e resultados com modelos reais pertencem ao recorte de avaliações da Fase 5. [Critérios de avaliação](../ACCEPTANCE.md#fase-5--avaliações-e-distribuição)

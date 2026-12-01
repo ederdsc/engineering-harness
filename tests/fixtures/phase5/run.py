@@ -251,9 +251,30 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("quick", "feature", "engineering"))
     parser.add_argument("variant", choices=("green", "red"), nargs="?", default="green")
+    parser.add_argument("--prepare-orca", type=Path)
     args = parser.parse_args()
     if args.mode == "feature" and args.variant == "red":
         parser.error("O piloto Feature tem apenas a variante green.")
+    if args.prepare_orca is not None:
+        if (args.mode, args.variant) != ("engineering", "green"):
+            parser.error("--prepare-orca exige o piloto Engineering verde.")
+        root = args.prepare_orca.resolve(strict=True)
+        if not root.name.startswith("harness-orca-smoke.") or any(root.iterdir()):
+            parser.error("Use um diretório temporário vazio harness-orca-smoke.*.")
+        pilot = Pilot(root, args.mode, args.variant)
+        pilot.adopt()
+        pilot.implement(pilot.project)
+        code = pilot.gate("check", pilot.project, "all")
+        checkout = root / "checkout"
+        pilot.project.rename(checkout)
+        print(
+            json.dumps(
+                {**pilot.evidence, "checkout": str(checkout)},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return code
     with TemporaryDirectory(prefix="harness-phase5-") as temporary:
         pilot = Pilot(Path(temporary).resolve(), args.mode, args.variant)
         try:

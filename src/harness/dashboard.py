@@ -445,8 +445,9 @@ def _quality_gates(
             continue
         fields = event["fields"]
         details = fields.get("gates", [])
-        if not details and fields.get("gate"):
-            details = [_pick(fields, GATE_FIELDS)]
+        gate_name = fields.get("gate")
+        if gate_name and all(row.get("gate") != gate_name for row in details):
+            details = [*details, _pick(fields, GATE_FIELDS)]
         observations.extend(
             {
                 "timestamp": event["timestamp"],

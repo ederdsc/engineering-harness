@@ -79,7 +79,7 @@ def test_engineering_resumes_across_worktrees_and_reports_observed_gates(
 ) -> None:
     evidence = run_pilot(tmp_path, "engineering", "green", 0)
     expected = dict.fromkeys(
-        ("lint", "typecheck", "unit", "integration"), ("passed", 0)
+        ("lint", "typecheck", "unit", "integration", "e2e", "security"), ("passed", 0)
     )
     check_gates(evidence, "check", expected)
     plan = evidence["plan"]["result"]
@@ -114,6 +114,10 @@ def test_engineering_resumes_across_worktrees_and_reports_observed_gates(
         == checkpoint["revision"]
     )
     assert report["quality_gates"] == status["quality_gates"]
+    assert any(
+        row["gate"] == "all" and row["status"] == "passed"
+        for row in status["quality_gates"]
+    )
     assert {
         row["gate"]: (row["status"], row["exit_code"])
         for row in status["quality_gates"]
@@ -140,6 +144,8 @@ def test_engineering_gate_fails_when_stock_is_committed_before_ledger(
             "typecheck": ("passed", 0),
             "unit": ("passed", 0),
             "integration": ("failed", 1),
+            "e2e": ("passed", 0),
+            "security": ("passed", 0),
         },
     )
     status = evidence["status"]["result"]
@@ -147,5 +153,9 @@ def test_engineering_gate_fails_when_stock_is_committed_before_ledger(
     assert any(row["kind"] == "validation_failed" for row in status["events"])
     assert any(
         row["gate"] == "integration" and row["status"] == "failed"
+        for row in status["quality_gates"]
+    )
+    assert any(
+        row["gate"] == "all" and row["status"] == "failed"
         for row in status["quality_gates"]
     )
