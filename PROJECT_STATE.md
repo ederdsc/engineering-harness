@@ -5,12 +5,12 @@
 | Campo | Estado |
 | --- | --- |
 | Data do checkpoint | 2026-12-01 |
-| Marco atual | Fase 4 aceita em `30f4535`. Fase 5 em execução. MVP preservado em `f9361db`. |
-| Git | `f9361db` registra o MVP revalidado em `main`. Repositório local sem remoto. |
-| Goal | Implementar e validar Fases 3, 4 e 5, fechando cada fase antes de avançar. |
+| Marco atual | Candidata local 0.2.0 validada. |
+| Git | `f9361db` registra o MVP revalidado. A candidata `v0.2.0` foi construída de `82646bb95ce6db99ac8bceab29be91b6e9d5b1b4`. |
+| Goal | Fases 3, 4 e 5 implementadas, revisadas e validadas. |
 | Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
-| Fases | Fases 1 a 4 concluídas. Fase 5 autorizada pelo aceite da Fase 4. |
-| Run Fase 5 | `run_faae85b67a48`. Avaliações no Dispatch `ctx_6e95a1670f64` e pilotos no `ctx_01499e9e74dd`, em worktrees separados. |
+| Fases | Fases 1 a 5 concluídas, com release e evidências locais em `dist/v0.2.0/`. |
+| Run Fase 5 | `run_faae85b67a48`. Avaliações no Dispatch `ctx_6e95a1670f64` e pilotos no `ctx_01499e9e74dd`, ambos liberados. Smoke do piloto em `run_5435a31c6baa`, com Dispatch liberado. |
 
 ## Decisões aprovadas
 
@@ -36,6 +36,11 @@
 - Em `ec9b8e1`, duas construções de wheel produziram o mesmo SHA-256, incluindo uma em clone com ref de substituição e atributos Git locais divergentes. O builder usou a árvore do commit aprovado.
 - O Dispatch de pilotos `ctx_01499e9e74dd` foi integrado em `15f643f` e liberado. O teste Quick vermelho prova a rejeição de JUnit sem testes. O Engineering vermelho prova a detecção de perda de atomicidade. Engineering verde inclui continuação por checkpoint, gates E2E e de segurança e relatório agregado em `c150845`.
 - Na candidata, as consultas de catálogo observaram novamente 10 modelos Codex, 13 seletores Claude Code e 29 modelos OpenCode Go. A descoberta e o carregamento da skill de recuperação foram reexecutados com os clientes reais Claude Code 2.1.333 e OpenCode 1.18.34, em transporte local controlado. O novo smoke Orca aguardou o encerramento dos Dispatches da Fase 5, conforme o bloqueio de Run ativo do adaptador.
+- F5-A. O Dispatch de avaliações foi integrado em `5cbd61b` e liberado. Os 15 testes do executor passaram. O comando pareado aprovou 11 de 11 cenários em cada braço, com zero regressões, casos inconclusivos e intervenções humanas. Tempo acumulado observado de 2,74 s sem Harness e 11,52 s com Harness, na rodada local roteirizada. Modelos, tokens e custos ficaram indisponíveis nessa medição. O JSON está em `dist/v0.2.0/evaluation.json`.
+- F5-B e F5-C. O wheel final de `82646bb` foi construído duas vezes com SHA-256 idêntico, `361215ec1b9db934218e3b32b97c9eca9d519dac4a56c0d9e4b219178b931659`. A candidata instalou em Python 3.11.16 e 3.13.5 em ambientes vazios com PyYAML 6.0.4 e 13 skills. O wheel 0.1.0 de `f9361db` coexistiu em venv separado. O teste reaplicou a atualização e o rollback, comparou os arquivos originais e leu a configuração revertida pelo binário antigo.
+- F5-D. Pilotos verde Quick, Feature e Engineering aprovados e duas variantes vermelhas reprovadas, conforme o [guia de pilotos](docs/pilots.md). Smoke real de Engineering aprovado em 50,53 s no Orca Serve 1.4.278. Run `run_5435a31c6baa`, tarefa `task_bc8df97f0e35`, Dispatch `ctx_5f426dbc1233`. Modelo solicitado e efetivo `gpt-6.2-sol`. Os seis gates e `all` passaram, o Dispatch foi liberado, `recover --dry-run` autorizou retomada sem bloqueios e `orca file open` confirmou a nota Markdown. Recibo resumido em `dist/v0.2.0/orca-smoke.json`.
+- F5-E. [Instalação e migração](docs/releases.md), [operação](docs/operations.md) e [adoção no CleanTerm e CRM CleanNet](docs/adoption.md) disponíveis. Verificação de 50 referências Markdown locais concluída sem falhas. O repositório de referência permanece local.
+- Regressão final em `82646bb`: 171 testes aprovados com Python, TypeScript, Rust e Java reais nas fixtures, mais um smoke Orca real executado separadamente. Ruff, verificação de formatação, mypy e build reproduzível do wheel aprovados. A execução final por `harness check all --json` aprovou lint, typecheck, unit e build, com recibo em `dist/v0.2.0/quality-gates.json`.
 - Ambiente observado em desenvolvimento: Debian 13, Python 3.13.5, Git 2.47.3, `uv` 0.12.9, Node 24.20.0, Java 17 e Docker Compose 5.5.0. Rust e Cargo estavam ausentes do `PATH` da sessão. Validar toolchains de fixture na Fase 2.
 - Orca 1.4.278 respondeu a status, inventário, consulta de worktree e guias. A revisão independente identificou corridas de instalação e revalidação de diretórios entre gates. O instalador foi corrigido e os testes de regressão cobrem colisão de perfil e mudança do diretório entre gates.
 - A segunda revisão verificou gates e checkpoints. Os testes de regressão cobrem gate inaplicável, XML opcional inválido, timeout de YAML fora do formato e identidade comum quando dois worktrees são inicializados separadamente.
@@ -51,6 +56,6 @@
 ## Checkpoint para a próxima sessão
 
 - **Missão** — construir o Engineering Harness conforme o [SPEC.md](SPEC.md), mantendo o core independente de agentes e orquestradores.
-- **Próximo recorte** — implementar avaliações, pilotos e distribuição privada, com preview de atualização e rollback.
+- **Próximo recorte** — usar a candidata fixada para pilotos de adoção autorizados conforme o [plano](docs/adoption.md). A referência e as evidências da entrega estão acima.
 - **Antes de escrever** — conferir `git status --short --branch`, inspecionar alterações existentes e reler os critérios do recorte. Se a tarefa depender de Orca, consultar seu estado e reconciliar Run, tarefas e Dispatches.
 - **Ao encerrar** — registrar objetivo, fase, coordenador, Run se houver, tarefas, workers, branches, worktrees, commits, comandos e evidências, bloqueios e próximas ações. Atualizar o marco após verificar os critérios aplicáveis.
