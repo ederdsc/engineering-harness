@@ -5,11 +5,11 @@
 | Campo | Estado |
 | --- | --- |
 | Data do checkpoint | 2026-12-01 |
-| Marco atual | MVP 0.1.0 implementado e validado. |
-| Git | Branch `main` sem commits e sem remoto na abertura do Goal. |
-| Goal | F1.1–F1.3 e F2.1–F2.5, com aceite F1-A–F1-E e F2-A–F2-F. |
-| Orca | Run de revisão `run_6070067e79a9`. Instalação e isolamento na tarefa `task_0cc3e555cf00`, Dispatch `ctx_0c9969e9b362`. Gates e checkpoint na tarefa `task_6e4641a8c5c6`, Dispatch `ctx_350adb9009a0`. Ambos os workers têm recibo `released`. |
-| Fases | Fases 1 e 2 concluídas com os critérios F1-A–F1-E e F2-A–F2-F comprovados. Fases 3 a 5 fora do Goal. |
+| Marco atual | Fase 3 aceita. MVP 0.1.0 preservado. |
+| Git | `f9361db` registra o MVP revalidado em `main`. Repositório local sem remoto. |
+| Goal | Implementar e validar Fases 3, 4 e 5, fechando cada fase antes de avançar. |
+| Orca | Run `run_da81c8a468d1`. Roteamento integrado em `c8f8f76` e admissão em `7522735`. Os dois workers foram liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. |
+| Fases | Fases 1 a 3 concluídas. Fase 4 autorizada pelo aceite anterior. Fase 5 aguarda validação da Fase 4. |
 
 ## Decisões aprovadas
 
@@ -20,6 +20,11 @@
 
 ## Evidências e pendências
 
+- Revalidação inicial em `f9361db`: Ruff, formatação, mypy e os 27 testes do MVP passaram. A instalação Orca 1.4.278 responde como Serve headless, com `orchestration.contract.v1` e seleção de modelos anunciadas pelo runtime.
+- O workspace original estava registrado no Orca como pasta. Os dois primeiros pedidos de criação de worktree foram recusados antes de iniciar workers. Uma cópia Git exclusiva, registrada pelo comando documentado `repo add --kind git`, permitiu criar os dois worktrees isolados. O registro original foi preservado.
+- O limite de uso interrompeu os dois workers. Após a retomada autorizada, os mesmos Dispatches voltaram a trabalhar. Os catálogos consultados neste host retornaram 10 modelos Codex, 13 seletores Claude Code com SDK opcional 0.2.189 e 29 modelos OpenCode Go. Esses números são evidência do catálogo observado e podem mudar com a conta e o ambiente.
+- A revisão independente do adaptador confirmou a necessidade de `worker-start --full`, escopo no Git real e registro de operações incertas antes de repetir uma mutação. Os testes do adaptador usam recibos separados dos testes reais no Serve.
+- F3-A–F3-F verificados. `pytest -q tests/phase3/ -m 'not orca_live'` aprovou 61 testes. A regressão completa aprovou 88 testes com os toolchains do MVP, além de Ruff, mypy e wheel. O smoke teve uma execução real aprovada no Orca Serve 1.4.278 em clone Git descartável. O recibo e a projeção do worker confirmaram `gpt-6.2-sol`, solicitado pela política. O canário chegou pelo Dispatch, e o adaptador liberou o terminal preservando a revisão Git e o worktree.
 - Ambiente observado em desenvolvimento: Debian 13, Python 3.13.5, Git 2.47.3, `uv` 0.12.9, Node 24.20.0, Java 17 e Docker Compose 5.5.0. Rust e Cargo estavam ausentes do `PATH` da sessão. Validar toolchains de fixture na Fase 2.
 - Orca 1.4.278 respondeu a status, inventário, consulta de worktree e guias. A revisão independente identificou corridas de instalação e revalidação de diretórios entre gates. O instalador foi corrigido e os testes de regressão cobrem colisão de perfil e mudança do diretório entre gates.
 - A segunda revisão verificou gates e checkpoints. Os testes de regressão cobrem gate inaplicável, XML opcional inválido, timeout de YAML fora do formato e identidade comum quando dois worktrees são inicializados separadamente.
@@ -35,6 +40,6 @@
 ## Checkpoint para a próxima sessão
 
 - **Missão** — construir o Engineering Harness conforme o [SPEC.md](SPEC.md), mantendo o core independente de agentes e orquestradores.
-- **Próximo recorte** — adoção do MVP pelo mantenedor conforme o [README.md](README.md). A Fase 3 exige um Goal separado.
+- **Próximo recorte** — implementar e validar os checkpoints ampliados, o log de eventos e o diagnóstico de recuperação da Fase 4 antes de iniciar a Fase 5.
 - **Antes de escrever** — conferir `git status --short --branch`, inspecionar alterações existentes e reler os critérios do recorte. Se a tarefa depender de Orca, consultar seu estado e reconciliar Run, tarefas e Dispatches.
 - **Ao encerrar** — registrar objetivo, fase, coordenador, Run se houver, tarefas, workers, branches, worktrees, commits, comandos e evidências, bloqueios e próximas ações. Atualizar o marco após verificar os critérios aplicáveis.

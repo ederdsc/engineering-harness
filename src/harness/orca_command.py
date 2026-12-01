@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable
+from dataclasses import asdict
+from pathlib import Path
+
+from .config import Config, text
+from .delegation import STRATEGIES, choose_strategy, handoff, read_brief
+from .orca import MODEL_SELECTION, Orca, OrcaError, list_field
+from .orchestration import Orchestration
+from .project import HarnessError
+
+
+def add_orca_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    parser = commands.add_parser(
+        "orca", help="opera Runs e workers autorizados no Orca"
+    )
+    actions = parser.add_subparsers(dest="orca_action", required=True)
+    for name in ("probe", "discover", "status", "messages", "limits"):
+        action = actions.add_parser(name)
+        if name in {"status", "messages"}:
+            action.add_argument("--run")
+    run = actions.add_parser("run-create")
+    run.add_argument("--objective", required=True)
+    tree = actions.add_parser("worktree-create")
+    tree.add_argument("--name", required=True)
+    tree.add_argument("--base", required=True)
+    catalog = actions.add_parser("catalog")
+    catalog.add_argument("agent", choices=("codex", "claude", "opencode"))
+    catalog.add_argument("--worktree")
+    for name in ("plan", "delegate"):
+        launch = actions.add_parser(name)
+        launch.add_argument("--spec", required=True, type=Path)
+        launch.add_argument("--strategy", choices=STRATEGIES, default="auto")
+        launch.add_argument("--run")
+        launch.add_argument("--worktree")
+    for name in ("worker", "read", "send", "release"):
+        worker = actions.add_parser(name)
+        worker.add_argument("--dispatch", required=True)
+        if name == "send":
+            worker.add_argument("--subject", required=True)
+            worker.add_argument("--message", required=True)
+        if name == "release":
+            worker.add_argument("--evidence", required=True)
+    for action in actions.choices.values():
+        action.add_argument("--json", action="store_true")
+
+
+def run_orca(
+    args: argparse.Namespace,
+    project: Path,
+    config: Config,
+    output: Callable[[object], None],
+) -> int:
+    from .admission import Admission, load_policy, resource_snapshot
+    from .routing import Model, provider_catalog, resolve_route
+    from .routing_catalog import CatalogUnavailable
+
+    action = args.orca_action
+    if action in {"plan", "delegate"}:
+        brief = read_brief(args.spec)
+        strategy = choose_strategy(brief, args.strategy, config.mode)
+        if strategy != "external":
+            output(handoff(brief, strategy))
+            return 0
+    policy = load_policy(project)
+    admission = Admission(project, policy)
+    if action == "limits":
+        output(
+            {
+                "policy": asdict(policy),
+                "resources": resource_snapshot(project),
+                "managed_workers": admission.active_workers(),
+                "outside_harness_accounted_for": False,
+            }
+        )
+        return 0
+    try:
+        orca = Orca(project)
+        service = Orchestration(project, orca)
+        if action == "probe":
+            result = orca.probe().json()
+            output(result)
+            return int(not result["ready"])
+        if action == "discover":
+            output(service.discovery())
+        elif action == "run-create":
+            output(service.create_run(text(args.objective, "objective")))
+        elif action == "worktree-create":
+            output(service.create_worktree(args.name, args.base))
+        elif action == "status":
+            output(service.snapshot(args.run))
+        elif action == "catalog":
+            tree = service.project_worktree(args.worktree)
+            path = Path(tree["path"])
+            if args.agent not in orca.installed_agents(f"path:{path}"):
+                raise HarnessError("O agente não está instalado no host de execução.")
+            output(
+                {
+                    "agent": args.agent,
+                    "models": [
+                        {"model": model.model, "efforts": sorted(model.efforts)}
+                        for model in provider_catalog(path, args.agent)
+                    ],
+                }
+            )
+        elif action in {"plan", "delegate"}:
+            runtime = orca.probe()
+            runtime.require()
+            tree = service.project_worktree(args.worktree)
+            path = Path(tree["path"])
+            catalogs: dict[tuple[Path, str], list[Model]] = {}
+
+            def catalog_at(location: Path, agent: str) -> list[Model]:
+                key = (location.resolve(), agent)
+                if key not in catalogs:
+                    if MODEL_SELECTION not in runtime.capabilities:
+                        raise CatalogUnavailable(
+                            "runtime Orca sem seleção explícita de modelo"
+                        )
+                    if args.worktree is None:
+                        raise CatalogUnavailable(
+                            "modelo explícito exige worktree existente no Orca"
+                        )
+                    models = provider_catalog(key[0], agent)
+                    catalogs[key] = (
+                        [Model(item.model, frozenset()) for item in models]
+                        if agent == "opencode"
+                        else models
+                    )
+                return catalogs[key]
+
+            route = resolve_route(
+                project,
+                role=brief.role,
+                complexity=brief.complexity,
+                risk=brief.risk,
+                available_agents=orca.installed_agents(f"path:{path}"),
+                catalog=lambda agent: catalog_at(path, agent),
+            )
+            if action == "plan":
+                output(
+                    {
+                        **handoff(brief, "external"),
+                        "execution": "orca_worker",
+                        "route": asdict(route),
+                    }
+                )
+                return 0
+
+            def verify(
+                agent: str, model: str | None, effort: str | None, location: Path
+            ) -> None:
+                if model is None:
+                    return
+                if not any(
+                    item.model == model and (effort is None or effort in item.efforts)
+                    for item in catalog_at(location, agent)
+                ):
+                    raise HarnessError(
+                        "O seletor deixou de estar disponível no contexto de execução."
+                    )
+
+            result = service.start(
+                brief,
+                agent=route.agent,
+                model=route.model,
+                effort=route.effort,
+                run=args.run,
+                selector=args.worktree,
+                capacity=admission,
+                timeout=policy.worker_timeout_seconds,
+                max_attempts=policy.max_attempts,
+                validate_route=verify,
+            )
+            output({**result, "route": asdict(route)})
+            return int(result["status"] == "model_mismatch")
+        elif action == "messages":
+            run = service.authorized_run(args.run)
+            result = orca.call(
+                "orchestration",
+                "inbox",
+                "--run",
+                run,
+                "--terminal",
+                f"run:{run}",
+                "--limit",
+                "50",
+            )
+            output(
+                {
+                    "run": run,
+                    "messages": [
+                        {
+                            key: message.get(key)
+                            for key in ("id", "type", "from", "subject")
+                        }
+                        for message in list_field(result, "messages")
+                    ],
+                }
+            )
+        elif action == "worker":
+            entry, worker = service.scoped_worker(args.dispatch)
+            output({"registration": entry, "runtime": service.worker_summary(worker)})
+        elif action == "read":
+            output(service.read_results(args.dispatch))
+        elif action == "send":
+            output(
+                service.send(
+                    args.dispatch,
+                    text(args.subject, "subject"),
+                    text(args.message, "message"),
+                )
+            )
+        else:
+            output(
+                service.release(
+                    args.dispatch, text(args.evidence, "evidence"), admission
+                )
+            )
+    except OrcaError as error:
+        if action in {"probe", "discover"}:
+            output({"ready": False, "reason": error.code})
+            return 1
+        raise
+    return 0

@@ -5,7 +5,7 @@ import re
 import signal
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
 from typing import BinaryIO
@@ -109,7 +109,14 @@ def validated_directory(project: Path, gate: Gate, name: str) -> Path:
         raise HarnessError(f"{name}.cwd é inválido.") from error
 
 
-def run_gate(project: Path, name: str, gate: Gate, interactive: bool) -> GateResult:
+def run_gate(
+    project: Path,
+    name: str,
+    gate: Gate,
+    interactive: bool,
+    *,
+    build_fd: int | None = None,
+) -> GateResult:
     cwd = validated_directory(project, gate, name)
     started = monotonic()
     status = "failed"
@@ -134,7 +141,9 @@ def run_gate(project: Path, name: str, gate: Gate, interactive: bool) -> GateRes
                     cwd=f"/proc/self/fd/{working_directory}"
                     if Path("/proc/self/fd").is_dir()
                     else cwd,
-                    pass_fds=(working_directory,),
+                    pass_fds=(working_directory,)
+                    if build_fd is None
+                    else (working_directory, build_fd),
                     env=environment(),
                     stdin=None if interactive else subprocess.DEVNULL,
                     stdout=None if interactive else log,
@@ -193,6 +202,8 @@ def check(
         if gate is None:
             status = "not_applicable" if name in config.gates else "not_configured"
             results.append(GateResult(name, status, False))
+        elif name == "build":
+            results.append(run_admitted_build(project, gate))
         else:
             results.append(
                 run_gate(
@@ -207,3 +218,23 @@ def check(
         for result in results
     )
     return int(failed), results
+
+
+def run_admitted_build(project: Path, gate: Gate) -> GateResult:
+    from .admission import Admission, AdmissionDenied, load_policy
+
+    policy = load_policy(project)
+    started = monotonic()
+    try:
+        with Admission(project, policy).build_slot() as descriptor:
+            return run_gate(
+                project,
+                "build",
+                replace(gate, timeout=min(gate.timeout, policy.build_timeout_seconds)),
+                False,
+                build_fd=descriptor,
+            )
+    except AdmissionDenied:
+        return GateResult(
+            "build", "admission_denied", gate.required, round(monotonic() - started, 4)
+        )

@@ -82,6 +82,8 @@ A segunda invocação usa ambiente autorizado com Orca ativo e um Run descartáv
 | F3-B | Preferência por projeto prevalece sobre a global. Seletor válido, seletor indisponível, esforço incompatível e catálogo inacessível têm testes. Rotas explícitas sem validação falham antes de lançar. Registrar evidência dos catálogos de Codex, Claude Code e OpenCode Go no contexto autorizado. |
 | F3-C | O Run de teste comprova dispatch, acompanhamento, inspeção e liberação. O recibo liga tarefa, Dispatch e worker. O relatório preserva solicitado e efetivo quando observável, e indica ausência de evidência quando a ferramenta não informa o efetivo. |
 | F3-D | Testes de contrato cobrem tentativa de quarto worker, interrupção, recibo ambíguo, processo de vida desconhecida e runtime indisponível. Confirmação pendente fica visível e a repetição não cria outro worker. |
+| F3-E | Reservas entre processos e projetos demonstram limites de workers e builds. Um limite de recursos bloqueia a operação antes da execução. O relatório identifica que processos externos ao Harness estão fora do controle local. |
+| F3-F | O Git comprova a separação de worktrees. A liberação recusa alteração suja, Dispatch alheio, processo incerto e mudanças fora do escopo. Mudanças commitadas são registradas como integradas ou preservadas no branch. |
 
 ## Fase 4 — Continuidade e observabilidade
 

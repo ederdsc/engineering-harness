@@ -19,6 +19,7 @@ from .config import (
 from .files import destination, existing
 from .gates import check, validated_directory
 from .installation import bootstrap, install, resource
+from .orca_command import add_orca_parser, run_orca
 from .project import HarnessError, common_dir, project_root
 
 SKILL_DIRS = {
@@ -65,6 +66,7 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     save.add_argument("--evidence", action="append", default=[])
     save.add_argument("--blocker", action="append", default=[])
     save.add_argument("--expect-revision", type=int)
+    add_orca_parser(commands)
     return parser
 
 
@@ -118,6 +120,8 @@ def run(args: argparse.Namespace, pin: str) -> int:
         print_json({"root": str(root), "harness_version": pin, "configured": False})
         return 0
     config = read_config(root, pin)
+    if args.command == "orca":
+        return run_orca(args, root, config, print_json)
     if args.command in {"doctor", "config"}:
         data: dict[str, object] = {
             "root": str(root),

@@ -81,3 +81,5 @@ Os clientes de instalação aceitos são `codex`, `claude` e `opencode`. A insta
 O checkpoint fica no diretório Git comum do projeto, acessível por worktrees vinculados. Registre referências e evidências sem dados sensíveis. `show` apresenta o estado salvo e o resumo Git atual. Passe `--expect-revision` no salvamento para detectar atualizações concorrentes. Use o próximo passo registrado somente depois de conferir o Git e o contexto real.
 
 Consulte a [especificação](SPEC.md) para os contratos e os [critérios de aceite](ACCEPTANCE.md) para executar a suíte do MVP.
+
+Para coordenar agentes no Serve, consulte a [integração Orca](docs/orca.md), a [política de roteamento](docs/routing.md) e os [limites de admissão](docs/admission.md). O adaptador é independente dos comandos locais de instalação e validação.
