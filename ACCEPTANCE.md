@@ -1,0 +1,118 @@
+# Critérios de aceite
+
+Uma fase fecha quando todos os critérios da seção correspondente têm evidência. Registre o commit ou a revisão testada, ambiente, comandos, códigos de saída, evidências e bloqueios no [PROJECT_STATE.md](PROJECT_STATE.md). Execute testes destrutivos, falhas induzidas e integrações em fixtures descartáveis de desenvolvimento. Um teste exigido que ficou pendente, foi omitido ou pulado mantém o critério aberto.
+
+Os caminhos de teste e comandos abaixo são contratos para as fases de implementação. Na entrega documental, conferir `git diff --no-index --check /dev/null <arquivo>` para cada documento novo, os links locais e a lista em `git status --short`. No diff, a diferença de conteúdo contra `/dev/null` é esperada. O critério é saída de diagnóstico vazia.
+
+## Validação comum a partir da Fase 1
+
+Executar na raiz do checkout fixado do Harness. A suíte e os gates devem terminar com código `0` no caminho de sucesso.
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy src/harness
+uv run --locked pytest -q -m 'not orca_live'
+uv build --wheel
+```
+
+## Fase 1 — Fundação
+
+```bash
+uv run --locked harness --version
+uv run --locked harness --help
+uv run --locked pytest -q tests/phase1/
+```
+
+| ID | Evidência exigida |
+| --- | --- |
+| F1-A | O wheel instala em ambiente limpo, publica o entrypoint `harness` e inclui todos os templates. Validar Python 3.11 e a versão disponível no Debian de desenvolvimento. |
+| F1-B | Em fixture Git vazia e em fixture com documentos preexistentes, `harness --project <fixture> init --dry-run` lista o plano. Hashes e inventário do checkout são idênticos antes e depois. |
+| F1-C | Duas chamadas a `harness --project <fixture> init` produzem o mesmo inventário e os mesmos hashes. `AGENTS.md`, `CLAUDE.md` e outros documentos existentes mantêm os bytes originais. Um destino com link que escape da raiz e uma configuração incompatível são rejeitados sem gravações parciais por esses conflitos. |
+| F1-D | `harness --project <fixture> doctor` e `harness --project <fixture> config` identificam a raiz, o formato e o pin aplicáveis, inclusive quando iniciados em subdiretório. YAML inválido e versão incompatível geram erro. Os dois comandos preservam o checkout e deixam intacto um marcador que seria criado por um comando de projeto. |
+| F1-E | Uma sessão consegue seguir as instruções de adoção usando um checkout separado fixado por commit. Todos os templates da seção de contexto do SPEC estão disponíveis e `AGENTS.md` referencia documentos canônicos. |
+
+## Fase 2 — MVP
+
+```bash
+uv run --locked pytest -q tests/phase2/
+uv run --locked harness skills
+uv run --locked harness check all --json
+```
+
+Repetir `harness --project <piloto-python> check all --json` de um checkout limpo com `uv run --project <checkout-fixado-do-harness> --locked`. Usar a mesma invocação no job ou ambiente de CI limpo. O piloto executa uma variante verde e uma variante que reprova um gate obrigatório.
+
+Para F2-E, confirmar que a skill instalada aparece no catálogo nativo do Codex e usar uma sessão efêmera para carregar um canário da fixture. Os comandos abaixo verificam que o cliente real do Claude Code ou OpenCode carrega a skill instalada. O transporte usa uma resposta controlada em loopback. O canário precisa ser observado no conteúdo carregado pelo cliente. Essa verificação independe da conta e do catálogo de modelos.
+
+```bash
+uv run --locked python tests/fixtures/agent_skill_smoke.py claude "$(command -v claude)"
+uv run --locked python tests/fixtures/agent_skill_smoke.py opencode /caminho/do/opencode
+```
+
+| ID | Evidência exigida |
+| --- | --- |
+| F2-A | Os três workflows têm entrada, passos e conclusão verificáveis. Quick registra teste pertinente, Feature demonstra aceite, revisão e integração, Engineering registra arquitetura, riscos, evidências e aprovação exigida para operação crítica. |
+| F2-B | Python, TypeScript, Rust e Java passam em fixtures com seus toolchains reais. Os testes de contrato cobrem todos os nomes públicos de gates, inclusive `setup` e `dev` fora de `all`. Cada gate executado produz status e duração. |
+| F2-C | A fixture verde retorna `0`. Falha do executor, binário ausente, timeout e ausência de testes executados retornam `1` para gates obrigatórios. Configuração ou uso inválido retorna `2`. Gate opcional inaplicável aparece como tal. |
+| F2-D | O piloto Python executa localmente e no CI por meio do mesmo entrypoint e pin, sem depender de Orca ou de autenticação de modelos. A execução verde aprova o job e a reprovação deliberada torna o job vermelho. |
+| F2-E | As 13 skills previstas estão no catálogo. A instalação explícita é restrita ao projeto, preserva edições locais e relata colisões. Uma skill representativa é descoberta e invocada nas versões de Codex, Claude Code e OpenCode em uso. Registrar em qual host e versão cada cliente foi verificado. |
+| F2-F | `harness checkpoint save` e `harness checkpoint show` persistem o registro entre processos e worktrees do mesmo Git. Dois salvamentos concorrentes com a mesma revisão esperada resultam em um sucesso e um conflito. O checkpoint fica fora da árvore rastreada. |
+
+## Fase 3 — Orca e roteamento
+
+```bash
+uv run --locked pytest -q tests/phase3/ -m 'not orca_live'
+uv run --locked pytest -q tests/phase3/ -m orca_live
+```
+
+A segunda invocação usa ambiente autorizado com Orca ativo e um Run descartável. Se o ambiente não oferecer os pré-requisitos, a execução retorna falha com diagnóstico e a fase permanece aberta. Antes do teste, inspecionar o runtime e o guia encontrado pela própria sessão. Em uma sessão Orca que exporte o executável, usar os comandos abaixo. Fora dela, seguir a resolução de executável do guia instalado.
+
+```bash
+"$ORCA_CLI_COMMAND" --version
+"$ORCA_CLI_COMMAND" skills get orca-cli --json
+"$ORCA_CLI_COMMAND" skills get orchestration --full --json
+"$ORCA_CLI_COMMAND" status --json
+"$ORCA_CLI_COMMAND" orchestration worker-start --help
+```
+
+| ID | Evidência exigida |
+| --- | --- |
+| F3-A | Sem Orca, os comandos do MVP continuam operacionais. Com Orca, descoberta e inspeção identificam o worktree de teste e os clientes do host sem modificar a configuração global. |
+| F3-B | Preferência por projeto prevalece sobre a global. Seletor válido, seletor indisponível, esforço incompatível e catálogo inacessível têm testes. Rotas explícitas sem validação falham antes de lançar. Registrar evidência dos catálogos de Codex, Claude Code e OpenCode Go no contexto autorizado. |
+| F3-C | O Run de teste comprova dispatch, acompanhamento, inspeção e liberação. O recibo liga tarefa, Dispatch e worker. O relatório preserva solicitado e efetivo quando observável, e indica ausência de evidência quando a ferramenta não informa o efetivo. |
+| F3-D | Testes de contrato cobrem tentativa de quarto worker, interrupção, recibo ambíguo, processo de vida desconhecida e runtime indisponível. Confirmação pendente fica visível e a repetição não cria outro worker. |
+
+## Fase 4 — Continuidade e observabilidade
+
+```bash
+uv run --locked pytest -q tests/phase4/
+uv run --locked harness status --json
+uv run --locked harness report --format markdown
+```
+
+Os testes da fase exercitam `harness checkpoint`, `harness recover`, `harness status` e `harness report` sobre fixtures com e sem Orca.
+
+| ID | Evidência exigida |
+| --- | --- |
+| F4-A | Um checkpoint sobrevive ao fim da sessão e fica disponível em dois worktrees do mesmo repositório. A exportação/importação para outro checkout preserva as referências e exige reconciliação no destino. A saída inclui os campos do contrato sem credenciais. |
+| F4-B | Escrita interrompida deixa o último checkpoint válido legível. Atualizações concorrentes produzem revisões válidas sem perda silenciosa. Dados malformados, de outra identidade de projeto ou com caminhos inconsistentes são diagnosticados. |
+| F4-C | `recover` começa em leitura. Simulações de HEAD divergente, worktree removido, Orca indisponível, worker ainda ativo e autoridade incerta produzem diagnóstico e bloqueiam nova execução. Importar o checkpoint não modifica vínculo de Run. |
+| F4-D | `status` e os relatórios refletem tarefas, workers, progresso, bloqueios, gates, recursos do ambiente e checkpoint da fixture. O relatório Markdown abre como nota no Orca e o JSON é validado pelo teste de contrato. |
+
+## Fase 5 — Avaliações e distribuição
+
+```bash
+uv run --locked pytest -q tests/phase5/
+uv build --wheel
+uv run --locked python -m evals compare --suite evals/scenarios --output <relatorio>
+uv run --locked harness --project <fixture> update --dry-run
+```
+
+Os argumentos entre `<` e `>` são referências a substituir antes de executar. A avaliação com modelos reais usa apenas contas, tarefas e orçamento autorizados. A suíte em CI verifica o executor de avaliações com entradas determinísticas.
+
+| ID | Evidência exigida |
+| --- | --- |
+| F5-A | A comparação usa tarefas equivalentes e registra modelo, orçamento, critérios, método e resultados para execução com e sem Harness. O relatório inclui aceite, regressões, intervenções humanas, tempo e custo quando disponível, e explicita medições ausentes. |
+| F5-B | O wheel publicado para teste corresponde ao checksum, instala em ambiente limpo e oferece a versão esperada com `harness --version`. Instalações fixadas de duas versões coexistem em projetos distintos. |
+| F5-C | O dry-run deixa o projeto intacto e apresenta mudanças e conflitos. Atualizar em fixture preserva arquivos editados, altera o pin apenas na aplicação explícita e permite voltar à versão anterior com verificação pós-rollback. |

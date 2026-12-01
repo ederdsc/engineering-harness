@@ -1,0 +1,7 @@
+setup: {argv: [uv, sync, --locked], timeout: 600}
+lint: {argv: [uv, run, --locked, ruff, check, .]}
+typecheck: {argv: [uv, run, --locked, mypy, .]}
+unit:
+  argv: [uv, run, --locked, pytest, '--junitxml={report}']
+  evidence: junit
+build: {argv: [uv, build, --wheel], timeout: 600}

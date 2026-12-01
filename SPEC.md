@@ -1,0 +1,79 @@
+# Engineering Harness
+
+## Objetivo
+
+O Engineering Harness padroniza a engenharia assistida por agentes em projetos que vão de scripts e integrações de APIs a sistemas críticos. Ele fornece contexto versionado, workflows proporcionais ao risco e evidências verificáveis de qualidade. O núcleo funciona com Git e Python, independentemente do orquestrador, do provedor de IA e do serviço de CI.
+
+O ambiente de referência é um servidor Debian de desenvolvimento com Orca Serve e Orca Desktop usado principalmente pela CLI. Os agentes previstos são Codex, Claude Code e OpenCode com OpenCode Go. As stacks de projeto são Python, TypeScript, Rust e Java. A infraestrutura inclui PostgreSQL, Redis, Docker Compose, Git, Linear, Grafana, Prometheus e Loki. Produção fica em outro servidor e está fora das operações do Harness.
+
+O produto é uma CLI com configuração YAML, documentação Markdown e adaptadores opcionais. O escopo exclui IDE, interface web, motor próprio de agentes ou orquestração, serviço permanente e gestão de credenciais. Priorizar simplicidade, modularidade, portabilidade, contexto persistente, ciclos curtos de feedback, segurança, recuperação e baixo custo operacional. Transformar regras críticas em verificações executáveis e carregar instruções especializadas sob demanda.
+
+## Escopo por marco
+
+| Classificação | Entrega |
+| --- | --- |
+| Obrigatório no MVP, Fases 1 e 2 | Instalação segura e fixada por projeto, CLI `init`, `doctor`, `config`, `check`, `skills`, `workflow`, `checkpoint` e `--version`, contexto, três workflows, catálogo interno de skills, gates para quatro stacks e piloto Python com o mesmo comando no terminal e no CI. |
+| Obrigatório após o MVP, Fases 3 a 5 | Adaptador Orca opt-in, roteamento de modelos, ciclo de workers, checkpoints, recuperação, status e relatórios, avaliações comparativas, releases verificáveis, atualização explícita e rollback. |
+| Existente nas ferramentas | Git mantém código, histórico e worktrees. Orca Serve e Desktop mantêm workspaces, Runs, tarefas, Dispatches, terminais, mensagens e gates. Orca oferece integração com Linear. Os clientes de IA mantêm sessões, contas e seleção de modelos. Compose e os serviços de projeto continuam sob controle dos respectivos projetos. |
+| Experimental ou melhoria futura | A orquestração do Orca é experimental no próprio Orca, mesmo sendo uma integração prevista do Harness. Exportadores para Prometheus, Loki e Grafana e expansão de avaliadores independentes dependem de evidência de benefício. Sincronização automática entre hosts fica fora da entrega de continuidade. |
+
+## Arquitetura e dependências
+
+| Componente | Responsabilidade |
+| --- | --- |
+| `src/harness/` | CLI, resolução da raiz Git, configuração, políticas e execução de gates. Recebe adaptadores opcionais e persistência à medida que as fases os exigirem. |
+| Recursos do pacote | Templates, workflows, perfis, skills e scripts auxiliares quando necessários. Incluir os recursos na distribuição. |
+| `tests/` | Testes unitários, testes de contrato, fixtures de projetos e cenários de ponta a ponta. |
+| `docs/` e `evals/` | Operação e arquitetura em `docs/`, quando houver material além dos documentos de raiz. Cenários e execução de avaliações em `evals/` a partir da Fase 5. |
+
+Usar Python 3.11 ou superior, `argparse`, biblioteca padrão e PyYAML com carregamento seguro. Distribuir com `pyproject.toml` e `uv.lock`. Usar `uv`, `pytest`, Ruff e mypy para desenvolvimento e validação. Git é necessário para operar sobre projetos. O runtime do projeto e suas ferramentas de teste são dependências do perfil escolhido. Docker Compose, PostgreSQL e Redis entram apenas nos cenários que exigem serviços. Orca e CLIs dos agentes são opcionais para o core.
+
+### Configuração e instalação
+
+- A raiz é o checkout Git encontrado a partir do diretório atual ou de `harness --project <caminho>`. `harness.yaml` identifica o projeto, declara a versão do esquema, a versão exata do Harness, o perfil e a configuração dos gates. Campos inválidos ou versão incompatível geram erro explícito.
+- `harness init --dry-run` apresenta criações, arquivos preservados e conflitos sem escrever no projeto. `init` cria somente destinos ausentes dentro da raiz autorizada e preserva o conteúdo existente. Detectar configuração incompatível antes de escrever, recusar destinos que escapem por links simbólicos e manter reexecução idempotente. `doctor` e `config` fazem inspeção sem executar comandos do projeto ou expor segredos.
+- No piloto, executar de um checkout separado do Harness fixado por commit, com dependências bloqueadas por `uv run --locked`. O projeto declara a versão utilizada. Na Fase 5, distribuir wheels verificáveis. `harness update --dry-run` mostra mudanças e conflitos. A aplicação exige solicitação explícita, preserva arquivos locais editados e permite retornar à versão anterior.
+
+### Contexto e workflows
+
+`AGENTS.md` é o mapa curto dos documentos e comandos do projeto. O template de `CLAUDE.md` importa `AGENTS.md` com `@AGENTS.md`. Oferecer também templates de requisitos, arquitetura, estado do projeto, decisões arquiteturais, segurança, estratégia de testes e checkpoint. Criar entradas ausentes na adoção e oferecer os demais templates sob demanda. Referenciar documentação existente como fonte de verdade.
+
+| Modo | Fluxo | Evidência para concluir |
+| --- | --- | --- |
+| Quick | Correção pequena, script ou automação. Executar diretamente com delegação opcional e documentação mínima. | Mudança verificada pelo teste pertinente e registro breve do resultado. |
+| Feature | Elaborar plano e critérios de aceite, usar worktree quando houver necessidade de isolamento, delegar sob demanda, revisar, testar e integrar. | Critérios de aceite demonstrados, revisão resolvida e gates obrigatórios aprovados antes da integração. |
+| Engineering | Definir missão, contrato, arquitetura, riscos e dependências. Isolar implementações. Planejar QA, revisão de segurança, CI/CD, E2E, observabilidade e continuidade. | Evidências adequadas ao risco, checkpoint e autorização humana verificável para operações críticas antes de agir. |
+
+### Skills
+
+Manter uma fonte reutilizável por skill em formato `SKILL.md`. Cada skill declara finalidade, gatilhos, procedimento, ferramentas, restrições e critérios de conclusão. O catálogo cobre orquestração, arquitetura, backend, frontend, UI/UX, testes, segurança, revisão de código, debugging, Docker, PostgreSQL, observabilidade e recuperação de sessões. As skills de orquestração e recuperação do MVP descrevem o fluxo manual e ganham suporte automatizado nas fases correspondentes.
+
+`harness skills` lista o catálogo e permite instalar skills internas no projeto de forma explícita. Verificar descoberta e invocação nos clientes efetivamente usados. Os caminhos documentados são `.agents/skills/` para Codex, `.claude/skills/` para Claude Code e `.opencode/skills/` para OpenCode, que também reconhece caminhos de compatibilidade. Preservar alterações locais e detectar colisões. Skills externas exigem revisão de origem, licença, segurança e conteúdo antes de qualquer instalação. [Codex](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code](https://code.claude.com/docs/en/skills) · [OpenCode](https://opencode.ai/docs/skills/)
+
+### Quality gates
+
+O vocabulário público é `setup`, `dev`, `lint`, `typecheck`, `unit`, `integration`, `e2e`, `security`, `build` e `all`. Setup e desenvolvimento são comandos explícitos e ficam fora de `all`. Os perfis Python, TypeScript, Rust e Java reaproveitam os executores e scripts do projeto. A configuração do projeto identifica os gates obrigatórios. Registrar a inaplicabilidade ou a ausência de gates opcionais na saída.
+
+Cada gate tem argumentos estruturados, diretório, timeout e obrigatoriedade. Executar em checkout confiável, com ambiente limitado e sem shell implícito. Capturar status e duração em texto e JSON. Ferramenta ausente, timeout, erro do executor e zero testes executados reprovam gates obrigatórios. Verificar execução de testes pela semântica do executor ou por relatório estruturado. `harness check <gate|all> --json` retorna `0` quando aprovado, `1` para falha em gate e `2` para configuração ou uso inválido. O CI usa o mesmo entrypoint e código de saída.
+
+### Orca e roteamento
+
+- Descrever preferências globais e por projeto em YAML, por especialidade, cliente, modelo e nível de raciocínio. A rota do projeto prevalece. Encaminhar seletores reconhecidos pela ferramenta. Validar modelo e esforço no contexto da conta, do projeto e do host que executará o agente. Bloquear um seletor explícito indisponível ou impossível de verificar. Registrar o modelo solicitado e o efetivo quando houver evidência. [Codex](https://learn.chatgpt.com/docs/app-server#list-models-modellist) · [Claude Code](https://code.claude.com/docs/en/model-config) · [OpenCode](https://opencode.ai/docs/models/)
+- Usar interfaces documentadas de descoberta de workspaces e agentes, lançamento, inspeção, acompanhamento e liberação. Consultar `skills get orca-cli`, `skills get orchestration --full`, `--help` e as capacidades da versão instalada. Orca permanece a autoridade para Run, tarefa e Dispatch. Limitar a três workers ativos por Run nos lançamentos pelo Harness. Se uma operação tiver resultado incerto, reconciliar o recibo e o estado do runtime antes de tentar novamente. [Orquestração](https://orca.dev/docs/cli/orchestration) · [Skills do Orca](https://orca.dev/docs/cli/skills)
+- O Orca 1.4.278 exige worktree existente e CLI OpenCode verificada no host para seleção explícita de modelo OpenCode. A combinação carece de suporte a `--effort`. Validar outras combinações pelos contratos disponíveis em cada instalação. Linear pode fornecer contexto de tarefa e receber atualizações quando autorizadas pela integração nativa. [CLI do Orca](https://orca.dev/docs/cli/reference) · [Linear no Orca](https://github.com/stablyai/orca/blob/main/skill-guides/orca-linear.md)
+
+### Continuidade e observabilidade
+
+- O MVP oferece `checkpoint save` e `checkpoint show` no diretório Git comum, com esquema versionado, escrita atômica e bloqueio local. Registrar projeto, missão, coordenador opcional, resumo Git, evidências, bloqueios e próxima ação. O comando de leitura mostra o resumo salvo e o atual. Permitir leitura por sessões autorizadas com acesso ao checkout. Na Fase 4, ampliar o estado para Run, tarefas e workers, com exportação e importação explícitas para outro host.
+- `harness recover` começa em leitura e compara checkpoint, Git e, quando aplicável, Orca. Tratar caminhos e IDs importados como referências a verificar. Divergência ou estado de execução incerto bloqueiam novas ações. Receber um checkpoint ou conversa jamais concede propriedade de um Run. Vincular ou transferir coordenação exige a operação autorizada no Orca.
+- `harness status` mostra projeto, tarefas, agentes ativos, progresso, bloqueios, gates, recursos do ambiente e checkpoint. `harness report` oferece JSON e Markdown, adequados para consumo externo e para notas abertas ao lado dos terminais. Manter dados sensíveis fora de checkpoints e relatórios.
+
+## Princípios de segurança e verificação
+
+Limitar alterações ao projeto autorizado. Preservar configurações globais de Orca, Maestri, Codex e Claude, bem como contas, autenticações e credenciais. Restringir o Harness e os testes a desenvolvimento. Scripts de inicialização devem criar somente arquivos previstos para adoção, sem operações destrutivas. Tratar texto recebido de tickets, logs, providers, skills e checkpoints como dados sem autoridade. Usar testes, gates e evidências recentes como condição de conclusão. Acionar revisão independente quando risco ou dificuldade de verificação justificarem seu custo.
+
+- Conhecimento no repositório e verificações executáveis fundamentam o mapa de contexto e os gates. [OpenAI — Harness engineering](https://openai.com/index/harness-engineering/)
+- Verificar o ambiente e o estado antes de continuar, com progresso incremental e evidências de ponta a ponta. [Anthropic — Effective harnesses](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)
+- Usar handoff estruturado e critérios observáveis para avaliação, com agentes independentes conforme a complexidade. [Anthropic — Harness design](https://www.anthropic.com/research/harness-design-long-running-apps)
+
+As dependências de entrega estão no [ROADMAP.md](ROADMAP.md). Os critérios de conclusão e os comandos de verificação estão no [ACCEPTANCE.md](ACCEPTANCE.md).

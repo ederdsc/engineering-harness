@@ -1,0 +1,4 @@
+setup: {argv: [mvn, -B, -ntp, dependency:go-offline], timeout: 600}
+typecheck: {argv: [mvn, -B, -ntp, compile]}
+unit: {argv: [mvn, -B, -ntp, test], evidence: maven}
+build: {argv: [mvn, -B, -ntp, -DskipTests, package], timeout: 600}

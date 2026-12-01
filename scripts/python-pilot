@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-green}" in
+    green|red) scenario=${1:-green} ;;
+    *) printf 'Uso: %s [green|red]\n' "$0" >&2; exit 2 ;;
+esac
+
+harness_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/harness-python-pilot.XXXXXX")
+trap 'rm -rf -- "$fixture"' EXIT
+
+cp -R -- "$harness_dir/tests/fixtures/python/." "$fixture/"
+git init -q "$fixture"
+entry=(uv run --project "$harness_dir" --locked harness --project "$fixture")
+"${entry[@]}" init --profile python --mode feature --with-context
+"${entry[@]}" check setup --json
+
+if [[ $scenario == red ]]; then
+    sed -i 's/== 5/== 6/' "$fixture/test_calculations.py"
+fi
+"${entry[@]}" check all --json

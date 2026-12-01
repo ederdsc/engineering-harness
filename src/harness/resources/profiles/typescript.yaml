@@ -1,0 +1,7 @@
+setup: {argv: [npm, ci], timeout: 600}
+lint: {argv: [npm, run, lint]}
+typecheck: {argv: [npm, run, typecheck]}
+unit:
+  argv: [npm, run, test, --, '--test-reporter=junit', '--test-reporter-destination={report}']
+  evidence: junit
+build: {argv: [npm, run, build], timeout: 600}

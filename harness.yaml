@@ -1,0 +1,18 @@
+schema: 1
+project: engineering-harness
+harness_version: 0.1.0
+profile: python
+mode: feature
+gates:
+  setup:
+    argv: [uv, sync, --locked]
+  lint:
+    argv: [uv, run, --locked, ruff, check, .]
+  typecheck:
+    argv: [uv, run, --locked, mypy, src/harness]
+  unit:
+    argv: [uv, run, --locked, pytest, -q, -m, 'not orca_live', '--junitxml={report}']
+    evidence: junit
+    timeout: 900
+  build:
+    argv: [uv, build, --wheel]
