@@ -10,7 +10,7 @@ from .project import HarnessError
 
 @contextmanager
 def directory_fd(
-    root: Path, parts: tuple[str, ...], create: bool = False
+    root: Path, parts: tuple[str, ...], create: bool = False, *, durable: bool = False
 ) -> Iterator[int]:
     """Walk beneath an open root without following symlinks, including on races."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -22,6 +22,8 @@ def directory_fd(
                     os.mkdir(part, dir_fd=fd)
                 except FileExistsError:
                     pass
+                if durable:
+                    os.fsync(fd)
             child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child

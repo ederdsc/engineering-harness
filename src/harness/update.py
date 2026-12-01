@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -11,6 +12,7 @@ import re
 import stat
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
+from uuid import uuid4
 
 import yaml
 from yaml.nodes import MappingNode, ScalarNode
@@ -155,6 +157,97 @@ def _plan(
     return installed, updated, _receipt(old, installed, data, updated)
 
 
+def _exchange(left: int, left_name: str, right: int, right_name: str) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    rename = getattr(libc, "renameat2", None)
+    if rename is None:
+        raise HarnessError("Aplicar o pin exige troca atômica de arquivos no Linux.")
+    rename.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    )
+    rename.restype = ctypes.c_int
+    rename_exchange = 2
+    if rename(
+        left, os.fsencode(left_name), right, os.fsencode(right_name), rename_exchange
+    ):
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number))
+
+
+def _publish_config(
+    project: Path, root: int, before: bytes, after: bytes, original: os.stat_result
+) -> None:
+    """Keep the displaced file until we can verify exactly what was replaced."""
+    stash = f".harness-update-{uuid4().hex}"
+    pending = "harness.yaml"
+    stashed = PurePosixPath(stash, pending)
+    os.mkdir(stash, mode=0o700, dir_fd=root)
+    preserve = False
+    try:
+        os.fsync(root)
+        with directory_fd(project, (stash,)) as staging:
+            atomic_write(staging, pending, after, mode=original.st_mode & 0o777)
+            candidate = os.stat(pending, dir_fd=staging, follow_symlinks=False)
+            if read_file(project, CONFIG_PATH, MAX_CONFIG) != before:
+                raise HarnessError(
+                    "A configuração mudou antes da gravação. Gere um novo plano."
+                )
+
+            _exchange(staging, pending, root, CONFIG_NAME)
+            preserve = True
+            displaced = os.stat(pending, dir_fd=staging, follow_symlinks=False)
+            if (
+                os.path.samestat(displaced, original)
+                and displaced.st_mode == original.st_mode
+                and read_file(project, stashed, MAX_CONFIG) == before
+            ):
+                os.fsync(root)
+                os.fsync(staging)
+                preserve = False
+                return
+
+            # Restore the editor's version if the published candidate is still in place.
+            current = os.stat(CONFIG_NAME, dir_fd=root, follow_symlinks=False)
+            if (
+                os.path.samestat(current, candidate)
+                and read_file(project, CONFIG_PATH, MAX_CONFIG) == after
+            ):
+                _exchange(staging, pending, root, CONFIG_NAME)
+                os.fsync(root)
+                os.fsync(staging)
+                swapped = os.stat(pending, dir_fd=staging, follow_symlinks=False)
+                if (
+                    os.path.samestat(swapped, candidate)
+                    and read_file(project, stashed, MAX_CONFIG) == after
+                ):
+                    preserve = False
+                    raise HarnessError(
+                        "Edição concorrente preservada. Gere um novo plano."
+                    )
+    except (HarnessError, OSError) as error:
+        if preserve:
+            raise HarnessError(
+                f"Conflito durante a atualização. Preserve {stashed} e reconcilie os dois arquivos."
+            ) from error
+        raise
+    finally:
+        if not preserve:
+            with directory_fd(project, (stash,)) as staging:
+                try:
+                    os.unlink(pending, dir_fd=staging)
+                except FileNotFoundError:
+                    pass
+            os.rmdir(stash, dir_fd=root)
+            os.fsync(root)
+    raise HarnessError(
+        f"Conflito durante a atualização. Preserve {stashed} e reconcilie os dois arquivos."
+    )
+
+
 def update(
     project: Path, installed: str, args: argparse.Namespace
 ) -> dict[str, object]:
@@ -192,7 +285,9 @@ def update(
             raise HarnessError("A configuração deve continuar sendo um arquivo comum.")
         if receipt is not None:
             path = _receipt_path(project, after)
-            with directory_fd(state, path.parts[:-1], create=True) as parent:
+            with directory_fd(
+                state, path.parts[:-1], create=True, durable=True
+            ) as parent:
                 if existing(state, path):
                     if _read_receipt(state, path) != receipt:
                         raise HarnessError(
@@ -201,11 +296,7 @@ def update(
                 else:
                     payload = (json.dumps(receipt, sort_keys=True) + "\n").encode()
                     atomic_write(parent, path.name, payload)
-        if read_file(project, CONFIG_PATH, MAX_CONFIG) != before:
-            raise HarnessError(
-                "A configuração mudou antes da gravação. Gere um novo plano."
-            )
-        atomic_write(root, CONFIG_NAME, after, mode=config.st_mode & 0o777)
+        _publish_config(project, root, before, after, config)
     result["status"] = "applied"
     return result
 

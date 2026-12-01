@@ -7,12 +7,12 @@ Cada projeto fixa a versão do pacote em `harness.yaml`. Instale um wheel ou use
 No checkout do Harness, selecione um SHA ou tag de confiança. O script constrói a partir dos arquivos versionados na referência e registra o SHA resolvido. Forneça um diretório de saída novo, com diretório pai já existente.
 
 ```bash
-scripts/build-release "$HARNESS_COMMIT" "$ARTEFATOS" --offline
-(cd "$ARTEFATOS" && sha256sum --strict --check SHA256SUMS)
-test "$(cat "$ARTEFATOS/SOURCE_COMMIT")" = "$HARNESS_COMMIT"
-uv venv "$HARNESS_VENV"
-uv pip install --python "$HARNESS_VENV/bin/python" "$ARTEFATOS"/engineering_harness-*.whl
-"$HARNESS_VENV/bin/harness" --version
+scripts/build-release "$HARNESS_COMMIT" "$ARTEFATOS" --offline &&
+  (cd "$ARTEFATOS" && sha256sum --strict --check SHA256SUMS) &&
+  test "$(cat "$ARTEFATOS/SOURCE_COMMIT")" = "$HARNESS_COMMIT" &&
+  uv venv "$HARNESS_VENV" &&
+  uv pip install --python "$HARNESS_VENV/bin/python" "$ARTEFATOS"/engineering_harness-*.whl &&
+  test "$("$HARNESS_VENV/bin/harness" --version)" = "harness $HARNESS_VERSAO"
 ```
 
 A opção `--offline` exige que as dependências de build já estejam acessíveis pelo cache local. A instalação requer PyYAML em uma origem de dependências aprovada. Para instalação offline, disponibilize o wheel correspondente de PyYAML no diretório de dependências aprovado e acrescente `--no-index --find-links "$DEPENDENCIAS"` ao `uv pip install`. Valide o checksum de dependências por sua política. O checksum e a referência Git do release devem ser recebidos de uma origem confiável. O script registra integridade do artefato e sua origem declarada. O registro local continua sujeito à confiança no repositório e no trust store do host.
@@ -31,7 +31,7 @@ hash=$(jq -er '.expected_sha256' "$PLANO")
 "$candidate" --project "$PROJETO" check all --json
 ```
 
-O preview é somente leitura e mostra a transição de pin com hashes. A aplicação exige o hash revisado e altera apenas o escalar `harness_version` no YAML. O texto restante, comentários, permissões do arquivo e documentos do projeto são preservados. Em `documents`, `preservado_divergente` inclui customizações e arquivos diferentes da edição distribuída. O `AGENTS.md` sempre aparece como conteúdo do projeto, inclusive quando foi criado pelo template. Skills instaladas são cópias pertencentes ao projeto e têm adoção ou atualização explícita. Perfis, workflows, templates e catálogo embutidos pertencem ao wheel.
+O preview é somente leitura e mostra a transição de pin com hashes. A aplicação exige o hash revisado e altera apenas o escalar `harness_version` no YAML. O texto restante, comentários, permissões do arquivo e documentos do projeto são preservados. Faça a aplicação no Linux em sistema de arquivos que suporte troca atômica. Em caso de conflito, o comando tenta restaurar a edição simultânea e identifica o arquivo de recuperação privado se precisar preservar duas versões. Em `documents`, `preservado_divergente` inclui customizações e arquivos diferentes da edição distribuída. O `AGENTS.md` sempre aparece como conteúdo do projeto, inclusive quando foi criado pelo template. Skills instaladas são cópias pertencentes ao projeto e têm adoção ou atualização explícita. Perfis, workflows, templates e catálogo embutidos pertencem ao wheel. [Troca atômica no Linux](https://man7.org/linux/man-pages/man2/rename.2.html)
 
 ## Rollback
 
@@ -43,7 +43,7 @@ hash=$(jq -er '.expected_sha256' "$PLANO")
 "$HARNESS_ANTERIOR/bin/harness" --project "$PROJETO" config
 ```
 
-O recibo de rollback é gravado no diretório Git comum antes da alteração, com hashes e versões. A aplicação compara o conteúdo revisado antes de escrever. Se o YAML tiver sido editado depois da atualização, revise as mudanças no Git e reconcilie manualmente o pin. Para abrir o projeto depois do rollback, use o binário anterior. Checkpoints, eventos e políticas de agentes do estado local continuam independentes do pin. Preserve a exportação dos checkpoints de esquema 2 se uma ferramenta anterior precisar voltar a gravar seu próprio estado.
+O recibo de rollback é gravado no diretório Git comum antes da alteração, com hashes e versões. Se o YAML tiver sido editado depois da atualização, revise as mudanças no Git e reconcilie manualmente o pin. Para abrir o projeto depois do rollback, use o binário anterior. O 0.1.0 rejeita a leitura e a escrita sobre checkpoint ativo de esquema 2. Exporte o esquema 2 antes do rollback e mantenha o checkout original como evidência. Para gravar um checkpoint 1, use um clone Git novo com o pin anterior e inicie sua continuidade a partir do contexto revisado. Worktrees vinculados ao checkout original compartilham seu estado Git local.
 
 ## Compatibilidade
 

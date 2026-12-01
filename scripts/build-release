@@ -20,7 +20,13 @@ def main() -> None:
     output = args.output.absolute()
     if os.path.lexists(output):
         parser.error("o diretório de saída já existe")
-    git = ["git", "-C", str(source)]
+    git_env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    git_env.update(
+        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1"
+    )
+    git = ["git", "--no-replace-objects", "-C", str(source)]
     commit = subprocess.check_output(
         [
             *git,
@@ -30,20 +36,53 @@ def main() -> None:
             f"{args.revision}^{{commit}}",
         ],
         text=True,
+        env=git_env,
     ).strip()
     timestamp = subprocess.check_output(
-        [*git, "show", "-s", "--format=%ct", commit], text=True
+        [*git, "show", "-s", "--format=%ct", commit], text=True, env=git_env
     ).strip()
     with tempfile.TemporaryDirectory(prefix="harness-release-") as temporary:
         root = Path(temporary)
         checkout = root / "source"
         checkout.mkdir()
+        object_format = subprocess.check_output(
+            [*git, "rev-parse", "--show-object-format"], text=True, env=git_env
+        ).strip()
+        object_dir = subprocess.check_output(
+            [*git, "rev-parse", "--path-format=absolute", "--git-path", "objects"],
+            text=True,
+            env=git_env,
+        ).strip()
+        pristine = root / "pristine.git"
+        subprocess.run(
+            [
+                "git",
+                "init",
+                "-q",
+                "--bare",
+                "--template=",
+                f"--object-format={object_format}",
+                str(pristine),
+            ],
+            check=True,
+            env=git_env,
+        )
         archive = root / "source.tar"
         subprocess.run(
-            [*git, "archive", "--format=tar", f"--output={archive}", commit],
+            [
+                "git",
+                "--no-replace-objects",
+                "-C",
+                str(pristine),
+                "archive",
+                "--format=tar",
+                f"--output={archive}",
+                commit,
+            ],
             check=True,
+            env={**git_env, "GIT_OBJECT_DIRECTORY": object_dir},
         )
-        shutil.unpack_archive(archive, checkout, filter="data")
+        subprocess.run(["tar", "-xf", str(archive), "-C", str(checkout)], check=True)
         wheels = root / "wheels"
         command = [
             "uv",

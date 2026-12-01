@@ -1,13 +1,14 @@
 import json
 import os
 import subprocess
+from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from harness import update
-from harness.project import common_dir
+from harness.project import HarnessError, common_dir
 
 OLD_CONFIG = (
     "# Configuração local\n"
@@ -145,7 +146,7 @@ def test_competing_updates_apply_the_pin_once(harness_bin: str, pinned: Path) ->
 def test_backup_survives_interrupted_config_replacement(
     monkeypatch: pytest.MonkeyPatch, pinned: Path
 ) -> None:
-    args = update.argparse.Namespace(
+    args = Namespace(
         apply=True, expect_sha256=update.digest(pinned.read_bytes()), rollback=False
     )
     original = pinned.read_bytes()
@@ -172,6 +173,50 @@ def test_backup_survives_interrupted_config_replacement(
     )
     monkeypatch.setattr(os, "replace", actual)
     assert update.update(pinned.parent, "0.2.0", args)["status"] == "applied"
+
+
+def test_editor_write_at_atomic_exchange_is_restored(pinned: Path, monkeypatch) -> None:
+    original = pinned.read_bytes()
+    edited = original + b"# gravado por um editor concorrente\n"
+    apply = Namespace(apply=True, expect_sha256=update.digest(original), rollback=False)
+    original_exchange = update._exchange
+    staging_edit = pinned.with_name("editor.tmp")
+    staging_edit.write_bytes(edited)
+    expected_calls = iter((True, False))
+
+    def change_before_exchange(*args):
+        if next(expected_calls):
+            staging_edit.replace(pinned)
+        original_exchange(*args)
+
+    monkeypatch.setattr(update, "_exchange", change_before_exchange)
+    with pytest.raises(HarnessError, match="Edição concorrente preservada"):
+        update.update(pinned.parent, "0.2.0", apply)
+    assert pinned.read_bytes() == edited
+    assert not list(pinned.parent.glob(".harness-update-*"))
+
+
+def test_two_editor_writes_preserve_both_files(pinned: Path, monkeypatch) -> None:
+    original = pinned.read_bytes()
+    first = original + b"# primeira edicao\n"
+    second = original + b"# segunda edicao\n"
+    apply = Namespace(apply=True, expect_sha256=update.digest(original), rollback=False)
+    original_exchange = update._exchange
+    versions = iter((first, second))
+
+    def competing_edit(*args):
+        editor_tmp = pinned.with_name("editor.tmp")
+        editor_tmp.write_bytes(next(versions))
+        editor_tmp.replace(pinned)
+        original_exchange(*args)
+
+    monkeypatch.setattr(update, "_exchange", competing_edit)
+    with pytest.raises(HarnessError, match="Preserve .harness-update-"):
+        update.update(pinned.parent, "0.2.0", apply)
+    assert pinned.read_bytes() == first
+    (alternate,) = pinned.parent.glob(".harness-update-*/harness.yaml")
+    assert alternate.read_bytes() == second
+    assert alternate.parent.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.parametrize("pin", ["'9.9.9'", "&p 0.1.0", "0.1.0 # comment"])

@@ -87,3 +87,5 @@ Consulte a [especificação](SPEC.md) para os contratos e os [critérios de acei
 Para coordenar agentes no Serve, consulte a [integração Orca](docs/orca.md), a [política de roteamento](docs/routing.md) e os [limites de admissão](docs/admission.md). O adaptador é independente dos comandos locais de instalação e validação.
 
 Use `harness status --json` para verificar o andamento e `harness recover --dry-run --json` para diagnosticar a retomada. Confira a [transferência de checkpoints e recuperação](docs/recovery.md), os [relatórios e notas](docs/dashboard.md) e o [log local de eventos](docs/events.md).
+
+Consulte o [guia de operação e diagnóstico](docs/operations.md) para o mapa de comandos e o [plano de adoção](docs/adoption.md) para aplicar o processo a projetos existentes.
