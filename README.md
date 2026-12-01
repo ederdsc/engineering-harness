@@ -89,3 +89,5 @@ Para coordenar agentes no Serve, consulte a [integração Orca](docs/orca.md), a
 Use `harness status --json` para verificar o andamento e `harness recover --dry-run --json` para diagnosticar a retomada. Confira a [transferência de checkpoints e recuperação](docs/recovery.md), os [relatórios e notas](docs/dashboard.md) e o [log local de eventos](docs/events.md).
 
 Consulte o [guia de operação e diagnóstico](docs/operations.md) para o mapa de comandos e o [plano de adoção](docs/adoption.md) para aplicar o processo a projetos existentes.
+
+Os [projetos piloto](docs/pilots.md) exercitam os três workflows em checkouts descartáveis. A [comparação local](docs/evaluations.md) cobre 11 tarefas sintéticas com e sem Harness.
