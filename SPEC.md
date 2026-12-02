@@ -56,6 +56,15 @@ O vocabulário público é `setup`, `dev`, `lint`, `typecheck`, `unit`, `integra
 
 Cada gate tem argumentos estruturados, diretório, timeout e obrigatoriedade. Executar em checkout confiável, com ambiente limitado e sem shell implícito. Capturar status e duração em texto e JSON. Ferramenta ausente, timeout, erro do executor e zero testes executados reprovam gates obrigatórios. Verificar execução de testes pela semântica do executor ou por relatório estruturado. `harness check <gate|all> --json` retorna `0` quando aprovado, `1` para falha em gate e `2` para configuração ou uso inválido. O CI usa o mesmo entrypoint e código de saída.
 
+### Operação por demanda na 0.3.1
+
+- `bootstrap` gerencia um ponteiro curto nos arquivos nativos de instruções globais em Codex, Claude Code e OpenCode. O usuário autoriza raízes, inclusões, exclusões, modo de adoção e escrita. As instruções orientam o agente a chamar a descoberta no início de uma demanda. A CLI aplica a política de adoção, preserva customizações e recusa conflitos, pins incompatíveis e autoridade de worker para ações de coordenação.
+- `session discover` é uma inspeção de leitura. `session start` usa projeto Git, versão, autoridade, missão e fatos observáveis de risco e complexidade. Em projetos ainda sem configuração, pode adotar uma única vez dentro da política autorizada e registrar a atividade inicial. Uma missão existente deve ser reconciliada ao mudar de coordenador. O modo por missão ou Run é independente do valor padrão versionado.
+- `mission` registra tarefas com responsável, estágio, estado, dependências, critérios, evidências e bloqueios. Evidência declarada e observação do runtime são fontes distintas. Tarefas externas exigem correspondência de Run e tarefa e recibo de entrega revisada. `status --watch` consulta o registro Git comum, seleciona uma missão ativa única e apresenta alternativas quando há mais de uma. Os contratos JSON e Markdown ficam disponíveis, com detalhes técnicos sob demanda.
+- Skills do catálogo podem ser nativas, globais ou locais ao projeto. A descoberta de skills instaladas pelos clientes lê metadados. Pacotes externos precisam de revisão explícita da origem, do conteúdo e do hash. Importação e atualização preservam a estrutura relativa e não executam scripts. A política de projeto pode restringir seleção e resolver colisões. Controles do Harness têm precedência sobre instruções de skills.
+
+[Bootstrap](docs/bootstrap.md) · [Missões](docs/missions.md) · [Catálogo](docs/skill-registry.md)
+
 ### Orca e roteamento
 
 - Descrever preferências globais e por projeto em YAML, por especialidade, cliente, modelo e nível de raciocínio. A rota do projeto prevalece. Encaminhar seletores reconhecidos pela ferramenta. Validar modelo e esforço no contexto da conta, do projeto e do host que executará o agente. Bloquear um seletor explícito indisponível ou impossível de verificar. Registrar o modelo solicitado e o efetivo quando houver evidência. [Codex](https://learn.chatgpt.com/docs/app-server#list-models-modellist) · [Claude Code](https://code.claude.com/docs/en/model-config) · [OpenCode](https://opencode.ai/docs/models/)

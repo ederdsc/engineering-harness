@@ -93,3 +93,5 @@ Consulte o [guia de operação e diagnóstico](docs/operations.md) para o mapa d
 Os [projetos piloto](docs/pilots.md) exercitam os três workflows em checkouts descartáveis. A [comparação local](docs/evaluations.md) cobre 11 tarefas sintéticas com e sem Harness.
 
 Na 0.3.0, `harness init --guided --dry-run` prepara a adoção e `harness mode show` verifica o modo efetivo. Use `harness status --watch` para acompanhar gates atuais, evidências históricas e o estado dos workers. [Workflows e distribuição de arquivos](docs/workflows.md) · [Adoção guiada](docs/adoption.md)
+
+Na 0.3.1, quem usa agentes diariamente pode configurar o host uma vez com `harness bootstrap --dry-run` e depois aplicar o plano com as raízes autorizadas. Abra um projeto autorizado e envie a demanda normalmente. Em outro terminal do mesmo repositório, `harness status --watch` acompanha a missão e suas tarefas. Use `harness skills list` para consultar o catálogo e `harness status --verbose` para inspecionar evidências técnicas. [Bootstrap global](docs/bootstrap.md) · [Registro de missões e piloto](docs/missions.md) · [Catálogo de skills](docs/skill-registry.md)

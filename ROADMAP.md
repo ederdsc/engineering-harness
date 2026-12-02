@@ -56,3 +56,12 @@ Adotar um Goal por fase ou por conjunto coerente de tarefas com o mesmo marco. I
 4. **H4 · Workflow dinâmico.** Manter o padrão versionado, persistir decisão por missão ou Run, escalar rigor e recuperar o modo pelo checkpoint.
 5. **H5 · Acompanhamento.** Adicionar watch e projeções Markdown por marco e escopo. Depende da validade de H1 e da identidade de H4.
 6. **H6 · Avaliação.** Preparar protocolo pareado e evidências para agentes reais. A coleta que usa provedor começa com autorização e orçamento.
+
+## 0.3.1 — Missões, bootstrap e catálogo de skills
+
+1. **O1 · Diagnóstico e estado.** Reproduzir a perda de checkpoints sem seletor. Adicionar descoberta de missões pelo Git comum, tarefas com proveniência e reconciliação de escopos legados. Depende de H1 e H4.
+2. **O2 · Acompanhamento.** Entregar painel compacto, seleção explícita, projeções JSON compatíveis, watch responsivo e notas por marco. Depende de O1 e da projeção de proveniência do Orca.
+3. **O3 · Adoção por demanda.** Entregar bootstrap global revisável, descoberta de versão e autoridade, adoção opt-in sem sobrescrita e início de missão por instruções nativas dos clientes. Depende de O1 e da adoção guiada.
+4. **O4 · Skills.** Indexar as três origens, revisar pacotes por hash, fixar revisões Git e limitar recomendações ao contexto autorizado. Ligar a seleção ao início da missão e registrar apenas o uso declarado.
+5. **O5 · Regressão e migração.** Validar Python 3.11 e 3.13 pelo entrypoint comum, confirmar instalação do wheel, migrar e reverter a 0.3.0 em checkout descartável e verificar a leitura das instruções pelos clientes disponíveis.
+6. **O6 · Piloto vivo.** Com autorização de cota, executar demandas comuns em projeto descartável do Orca, uma resolvida diretamente e outra com worker, observadas de um segundo terminal. Depende de O1–O5. [Protocolo](docs/missions.md#piloto-no-orca)

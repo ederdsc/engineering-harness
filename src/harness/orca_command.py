@@ -229,6 +229,7 @@ def run_orca(
                     timeout=policy.worker_timeout_seconds,
                     max_attempts=policy.max_attempts,
                     validate_route=verify,
+                    mission_scope=scope.metadata() if scope is not None else None,
                 )
             output({**result, "route": asdict(route), **workflow})
             return int(result["status"] == "model_mismatch")

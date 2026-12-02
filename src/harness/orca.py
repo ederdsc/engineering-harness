@@ -249,13 +249,15 @@ class Orca:
             self.call("orchestration", "task-list", "--run", run), "tasks"
         )
 
-    def workers(self, run: str) -> list[dict[str, Any]]:
+    def workers(self, run: str | None = None) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
         cursor: str | None = None
         seen = set()
         for _ in range(100):
-            args = ["--cursor", cursor] if cursor is not None else []
-            page = self.call("orchestration", "worker-list", "--run", run, *args)
+            args = ["--run", run] if run is not None else []
+            if cursor is not None:
+                args.extend(("--cursor", cursor))
+            page = self.call("orchestration", "worker-list", *args)
             records.extend(list_field(page, "workers"))
             cursor = string_field(page.get("nextCursor"))
             if cursor is None:

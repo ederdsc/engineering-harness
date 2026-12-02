@@ -89,6 +89,12 @@ def _reviewed(operation: dict[str, Any]) -> bool:
     )
 
 
+def verified_task_delivery(operation: dict[str, Any]) -> bool:
+    return (
+        _reviewed(operation) and operation["review"].get("task_status") == "completed"
+    )
+
+
 def worker_provenance(
     worker: dict[str, Any],
     run: str,
@@ -515,6 +521,7 @@ class Orchestration:
         timeout: float,
         max_attempts: int,
         validate_route: Callable[[str, str | None, str | None, Path], None],
+        mission_scope: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         runtime = self.orca.probe()
         runtime.require()
@@ -620,6 +627,7 @@ class Orchestration:
                 "write": brief.write,
                 "integration_ref": integration_ref,
                 "started_at": now(),
+                **({"mission_scope": mission_scope} if mission_scope else {}),
             }
         try:
             capacity.reserve_worker(operation)
@@ -641,7 +649,24 @@ class Orchestration:
                 mode="w", encoding="utf-8", prefix="harness-brief-"
             ) as spec:
                 json.dump(
-                    {**asdict(brief), "assigned_agent": agent, "selected_model": model},
+                    {
+                        **asdict(brief),
+                        "assigned_agent": agent,
+                        "selected_model": model,
+                        **(
+                            {
+                                "mission_scope": mission_scope,
+                                "worker_instruction": (
+                                    "Use somente o escopo delegado. Identifique sua autoridade "
+                                    "com harness session discover --dispatch DISPATCH usando o "
+                                    "Dispatch fornecido pelo Orca. Devolva evidências ao coordenador "
+                                    "pelo Dispatch. Preserve os limites de escrita e recrutamento."
+                                ),
+                            }
+                            if mission_scope
+                            else {}
+                        ),
+                    },
                     spec,
                     ensure_ascii=False,
                 )

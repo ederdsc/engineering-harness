@@ -8,6 +8,7 @@ from pathlib import Path
 from time import monotonic
 
 from .adoption import add_guided_arguments, guided_init, require_guided_options
+from .bootstrap import add_bootstrap_parser, run_bootstrap
 from .config import (
     CONFIG_NAME,
     GATE_NAMES,
@@ -22,10 +23,14 @@ from .files import destination, existing
 from .gates import check, validated_directory
 from .installation import SKILL_DIRS, bootstrap, install, resource
 from .local_state import read_record
+from .missions import add_mission_parser, run_mission
 from .modes import SIGNALS, Scope, add_mode_parser, mode_view, select_scope, set_mode
 from .orca import Orca, OrcaError
 from .orca_command import add_orca_parser, run_orca
 from .project import HarnessError, project_root
+from .session import add_session_parser, authority, discover, guide
+from .session import start as start_session
+from .skill_registry import add_registry_commands, run_registry
 from .update import add_update_parser, update
 from .validation import Validation
 
@@ -62,10 +67,14 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     skill_install.add_argument("--agent", choices=SKILL_DIRS, required=True)
     skill_install.add_argument("--dry-run", action="store_true")
     skill_install.add_argument("names", nargs="*")
+    add_registry_commands(skill_commands)
     add_continuity_parsers(commands)
     add_orca_parser(commands)
     add_update_parser(commands)
     add_mode_parser(commands)
+    add_bootstrap_parser(commands)
+    add_mission_parser(commands)
+    add_session_parser(commands)
     return parser
 
 
@@ -80,6 +89,8 @@ def print_install(results: dict[str, str]) -> int:
 
 
 def skills_command(args: argparse.Namespace) -> int:
+    if args.action not in (None, "install"):
+        return run_registry(args, print_json)
     catalog = {
         entry.name: entry for entry in resource("skills").iterdir() if entry.is_dir()
     }
@@ -126,8 +137,20 @@ def _orca_run_scope(args: argparse.Namespace, root: Path) -> Scope | None:
 
 
 def run(args: argparse.Namespace, pin: str) -> int:
+    if args.command == "bootstrap":
+        return run_bootstrap(args)
     if args.command == "skills":
         return skills_command(args)
+    if args.command == "session":
+        if args.session_action == "guide":
+            print(guide(), end="")
+            return 0
+        if args.session_action == "discover":
+            print_json(discover(args.project, pin, args.provider, args.dispatch))
+            return 0
+        scope = select_scope(args.mission_id, args.workflow_run)
+        print_json(start_session(args, args.project, pin, scope))
+        return 0
     if args.command == "workflow" and args.mode:
         print(
             resource("workflows", f"{args.mode}.md").read_text(encoding="utf-8"), end=""
@@ -151,6 +174,11 @@ def run(args: argparse.Namespace, pin: str) -> int:
     if args.command == "doctor" and not existing(root, destination(CONFIG_NAME)):
         print_json({"root": str(root), "harness_version": pin, "configured": False})
         return 0
+    if args.command == "status" and args.watch:
+        from .continuity_command import watch_status
+
+        scope = select_scope(args.mission_id, args.workflow_run)
+        return watch_status(args, root, pin, scope)
     config = read_config(root, pin)
     if args.command == "mode":
         explicit = select_scope(
@@ -162,6 +190,8 @@ def run(args: argparse.Namespace, pin: str) -> int:
                 raise HarnessError(
                     "Informe --mission ou --run para ajustar o workflow."
                 )
+            if authority(root)["role"] != "coordinator":
+                raise HarnessError("A classificação da missão pertence ao coordenador.")
             facts = {
                 key: value
                 for key in ("complexity", "risk", *SIGNALS)
@@ -171,7 +201,26 @@ def run(args: argparse.Namespace, pin: str) -> int:
         print_json(mode_view(root, config.project, config.mode, scope))
         return 0
     scope = select_scope(args.mission_id, args.workflow_run)
+    writes_continuity = (
+        args.command == "checkpoint" and args.action in {"save", "import"}
+    ) or (args.command == "recover" and args.apply)
+    if writes_continuity and scope and authority(root)["role"] != "coordinator":
+        raise HarnessError("Registre as evidências pelo Dispatch do worker.")
+    if args.command == "mission":
+        if args.mission_action != "list" and authority(root)["role"] != "coordinator":
+            raise HarnessError(
+                "Use o Dispatch para devolver evidências ao coordenador."
+            )
+        print_json(run_mission(args, root, config, scope))
+        return 0
     if args.command == "orca":
+        if (
+            args.orca_action in {"run-create", "worktree-create", "delegate"}
+            and authority(root)["role"] != "coordinator"
+        ):
+            raise HarnessError(
+                "O worker deve entregar pelo Dispatch. Só o coordenador pode recrutar."
+            )
         if hasattr(args, "run") and scope is not None and scope.kind == "run":
             if args.run is not None and args.run != scope.name:
                 raise HarnessError("O Run do Orca diverge do escopo de workflow.")

@@ -68,13 +68,13 @@ def read_file(root: Path, path: PurePosixPath, limit: int) -> bytes:
             return stream.read(limit)
 
 
-def create_file(root: Path, path: PurePosixPath, content: bytes) -> bool:
+def create_file(
+    root: Path, path: PurePosixPath, content: bytes, *, mode: int = 0o666
+) -> bool:
     """Publish a completed file without replacing an existing entry."""
     with directory_fd(root, path.parts[:-1], create=True) as parent:
         scratch = f".harness-{uuid4().hex}.tmp"
-        fd = os.open(
-            scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=parent
-        )
+        fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode, dir_fd=parent)
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(content)

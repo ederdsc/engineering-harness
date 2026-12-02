@@ -270,6 +270,40 @@ def read_checkpoint(
     return record
 
 
+def discover_checkpoints(directory: Path, project_id: str) -> list[dict[str, object]]:
+    """Read current checkpoint headers, including 0.3.0 scoped files without an index."""
+    try:
+        with directory_fd(directory, (STATE_DIRECTORY,)) as parent:
+            names = [
+                name
+                for name in os.listdir(parent)
+                if name == STATE_FILE
+                or re.fullmatch(r"checkpoint-[0-9a-f]{64}\.json", name)
+            ]
+    except FileNotFoundError:
+        return []
+    if len(names) > 512:
+        raise HarnessError(
+            "Há checkpoints demais para descoberta automática. Selecione um escopo."
+        )
+    observed = []
+    for name in names:
+        try:
+            raw = read_file(
+                directory, PurePosixPath(STATE_DIRECTORY, name), MAX_RECORD + 1
+            )
+            record = _decode(raw, project_id)
+            workflow = record.get("workflow")
+            scope = None
+            if isinstance(workflow, dict):
+                scope = Scope(workflow["scope"]["kind"], workflow["scope"]["id"])
+            if name == _name(scope):
+                observed.append(record)
+        except (HarnessError, OSError):
+            continue
+    return sorted(observed, key=lambda row: str(row["saved_at"]), reverse=True)
+
+
 def encode(record: dict[str, object]) -> bytes:
     data = (
         json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n"

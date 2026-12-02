@@ -1,5 +1,7 @@
 # Engineering Mode
 
+Registre a missão, tarefas e dependências antes de coordenar. Relacione evidências do Orca e averbações do coordenador nos checkpoints. Consulte `harness session guide` para os comandos.
+
 Use para sistemas complexos ou alterações críticas.
 
 1. Registre missão, contrato, arquitetura, riscos e dependências. Defina QA, segurança, CI/CD, E2E, observabilidade e recuperação conforme o risco.

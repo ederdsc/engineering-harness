@@ -381,6 +381,8 @@ def _orchestration(
     saved: dict[str, Any],
     now: datetime,
     scope: Scope | None = None,
+    *,
+    select_run: bool = True,
 ) -> dict[str, Any]:
     result = {
         "status": "unavailable",
@@ -394,6 +396,9 @@ def _orchestration(
         "coordinator_bound": None,
         **saved,
     }
+    if not select_run:
+        result.update(status="selection_required", reason="multiple_missions")
+        return result
     if scope:
         if scope.kind == "run":
             result["run"] = scope.name
@@ -533,6 +538,7 @@ def status_snapshot(
     events: list[dict[str, Any]],
     checkpoint: dict[str, object] | None,
     scope: Scope | None = None,
+    select_run: bool = True,
 ) -> dict[str, Any]:
     project = project_root(project)
     now = datetime.now(UTC)
@@ -540,7 +546,12 @@ def status_snapshot(
     recorded = saved or {}
     worktrees = _git_worktrees(project)
     orchestration = _orchestration(
-        project, worktrees, recorded.get("orchestration", {}), now, scope
+        project,
+        worktrees,
+        recorded.get("orchestration", {}),
+        now,
+        scope,
+        select_run=select_run,
     )
     workflow = mode_view(project, config.project, config.mode, scope)
     history = _events(events, project, config.project)
@@ -720,6 +731,19 @@ def _is_generated_note(contents: bytes) -> bool:
 
 
 def _notes(snapshot: dict[str, Any], reference: str) -> dict[str, bytes]:
+    if "mission_activity" in snapshot:
+        from .terminal_dashboard import operational_notes
+
+        return {
+            name: _generated_note(
+                (
+                    f"# {title}\n\n[Estado do projeto]({reference})\n\n"
+                    + "\n".join(lines)
+                    + "\n"
+                ).encode()
+            )
+            for name, (title, lines) in operational_notes(snapshot).items()
+        }
     checkpoint = snapshot.get("checkpoint") or {}
     notes = {
         "CURRENT_MISSION.md": ("Missão atual", _mission(snapshot)),

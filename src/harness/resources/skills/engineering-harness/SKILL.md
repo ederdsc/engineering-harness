@@ -7,6 +7,8 @@ description: "Operar um projeto com harness.yaml ao adotar, escolher workflow, d
 
 ## Iniciar ou retomar
 
+Ao receber uma demanda, use `harness session discover` se a sessão ainda não trouxe o contexto. Em desenvolvimento, leia `harness session guide` para registrar ou retomar a missão antes de alterar o código. Em um Dispatch, siga o procedimento de worker.
+
 1. Execute `harness --version` e `harness config` na raiz Git autorizada. Se o projeto ainda estiver em adoção, confira `harness init --guided --dry-run` e acione a aplicação após confirmar perfil, workflow, gates e arquivos propostos.
 2. Consulte `harness mode show` e `harness workflow`. Quick atende mudanças pequenas e independentes. Feature pede critérios de aceite e revisão. Engineering pede decisões de arquitetura, dependências e tratamento dos riscos. Para escopo de missão, use `harness mode show --mission IDENTIFICADOR` e `harness --mission-id IDENTIFICADOR workflow`. Para um Run Orca, use `harness mode show --run RUN` e `harness --workflow-run RUN workflow`.
 3. Quando o risco exigir escalonamento, registre o modo para a missão ou Run. `harness mode set auto --mission IDENTIFICADOR --complexity high --risk medium --architecture` explicita os fatos que justificam a decisão. Consulte `mode set --help` para outras entradas.

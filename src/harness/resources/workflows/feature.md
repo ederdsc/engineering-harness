@@ -1,5 +1,7 @@
 # Feature Mode
 
+Registre a missão e suas tarefas antes de implementar. Atualize responsável, etapa e evidências nos marcos. Consulte `harness session guide` para os comandos.
+
 Use para uma funcionalidade que requer plano e aceite acordado.
 
 1. Registre plano, critérios observáveis e dependências. Separe escritas concorrentes em worktrees quando necessário.

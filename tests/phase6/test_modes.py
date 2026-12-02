@@ -227,7 +227,9 @@ def test_watch_ndjson_and_mission_notes(demo, tmp_path):
             watch.send_signal(signal.SIGINT)
             assert watch.wait(timeout=10) == 130
     assert manual.read_text() == "conteúdo da equipe\n"
-    assert "engineering" in (manual.parent / "CURRENT_MISSION.md").read_text()
+    assert (
+        "engineering" in (manual.parent / "CURRENT_MISSION.md").read_text().casefold()
+    )
 
 
 def test_export_requests_checkpoint_after_escalation_and_recovery_uses_previous(demo):

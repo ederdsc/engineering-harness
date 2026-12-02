@@ -62,3 +62,9 @@ Mudanças futuras de esquema exigem testes de compatibilidade e migração expl�
 ## Migração de 0.2.0 para 0.3.0
 
 Use o binário 0.3.0 no mesmo procedimento de preview, aplicação e rollback acima. Mantenha wheel e venv separados para cada pin. O schema de configuração continua 1 e o checkpoint sem escopo continua 2. Os checkpoints de missão ou Run usam schema 3 e arquivos próprios. Exporte esses checkpoints com a 0.3.0 antes do rollback e reabra-os com um binário compatível. Os logs e checkpoints legados continuam legíveis na 0.3.0 e seus gates são históricos até uma validação com novo recibo. [Arquivos operacionais e workflows](workflows.md)
+
+## Migração de 0.3.0 para 0.3.1
+
+Instale o wheel 0.3.1 em um ambiente separado e use seu binário para revisar e aplicar a atualização de pin. Repita o procedimento de rollback com o mesmo binário quando precisar voltar. Compare `harness checkpoint show` com o mesmo escopo antes e depois. Os checkpoints de esquema 2 e 3 são lidos pelas duas versões. O registro de tarefas declaradas da 0.3.1 fica no Git comum e só é exibido pela 0.3.1.
+
+Revise a integração global primeiro com `harness bootstrap --dry-run`. Comece com raízes de teste e mantenha a política em `preview` para conferir a adoção. Antes de liberar escrita, valide a configuração e as instruções existentes de cada projeto e confirme o `PATH` dos terminais Orca. O bootstrap é independente da troca de pin. [Bootstrap, autorização e remoção](bootstrap.md) · [Operação e recuperação](missions.md)

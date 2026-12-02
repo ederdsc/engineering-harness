@@ -1,5 +1,7 @@
 # Quick Mode
 
+Registre a missão e uma tarefa verificável no início. Atualize o estado quando iniciar, bloquear ou concluir. Consulte `harness session guide` para os comandos.
+
 Use em correções pequenas, scripts e automações reversíveis de baixo risco.
 
 1. Identifique o resultado esperado e escolha pelo menos um gate que o verifique.

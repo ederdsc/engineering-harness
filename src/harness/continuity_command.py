@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import sys
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from time import sleep
@@ -15,11 +18,13 @@ from .checkpoint import (
     save_checkpoint,
     worktree_state,
 )
-from .config import Config, read_config
+from .config import CONFIG_NAME, Config, read_config
 from .event_producers import record_event
 from .events import read_events
+from .files import destination, existing
 from .local_state import edit_record, read_record
 from .metadata import label
+from .missions import selected_activity
 from .modes import Scope, checkpoint_decision, mode_view
 from .project import HarnessError, common_dir
 from .quota import AGENTS, provider_limits, record_limit
@@ -41,6 +46,7 @@ def add_continuity_parsers(
     status = commands.add_parser("status", help="mostra estado observado do projeto")
     status.add_argument("--json", action="store_true")
     status.add_argument("--watch", action="store_true")
+    status.add_argument("--verbose", action="store_true")
     status.add_argument(
         "--interval", type=int, choices=range(1, 301), metavar="SEGUNDOS"
     )
@@ -94,13 +100,65 @@ def add_continuity_parsers(
 def _snapshot(project: Path, config: Config, scope: Scope | None) -> dict[str, Any]:
     from .dashboard import status_snapshot
 
+    resolved, choices, activity = selected_activity(project, config, scope)
+    ambiguous = scope is None and len(choices) > 1
+    checkpoint = (
+        None
+        if ambiguous
+        else read_checkpoint(common_dir(project), config.project, scope=resolved)
+    )
     result = status_snapshot(
         project,
         config,
         events=read_events(project),
-        checkpoint=read_checkpoint(common_dir(project), config.project, scope=scope),
-        scope=scope,
+        checkpoint=checkpoint,
+        scope=resolved,
+        select_run=not ambiguous,
     )
+    result["active_missions"] = [
+        {
+            key: row.get(key)
+            for key in ("id", "scope", "title", "mode", "status", "updated_at")
+        }
+        for row in choices
+    ]
+    result["mission_selection"] = (
+        "ambiguous" if ambiguous else "selected" if activity else "none"
+    )
+    result["mission_activity"] = (
+        {
+            key: activity.get(key)
+            for key in (
+                "title",
+                "status",
+                "current_activity",
+                "next_action",
+                "blockers",
+                "coordinator",
+                "updated_at",
+                "skills",
+                "scope",
+            )
+        }
+        if activity
+        else None
+    )
+    result["mission_tasks"] = (
+        list(activity.get("tasks", {}).values()) if activity else []
+    )
+    result["progress"]["declared_tasks"] = dict(
+        Counter(row["state"] for row in result["mission_tasks"])
+    )
+    result["operational_events"] = activity.get("history", []) if activity else []
+    if activity:
+        result["mission"] = activity["title"]
+        result["last_activity_at"] = max(
+            result["last_activity_at"] or "", activity["updated_at"]
+        )
+        if activity.get("source") != "checkpoint":
+            result["next_action"] = activity["next_action"]
+            result["blockers"] = activity["blockers"]
+            result["coordinator"] = activity["coordinator"]["name"]
     result["provider_limits"] = provider_limits(project)
     return result
 
@@ -110,6 +168,9 @@ def _milestone(snapshot: dict[str, Any]) -> tuple[object, ...]:
     return (
         (snapshot["checkpoint"] or {}).get("revision"),
         snapshot["mode"],
+        json.dumps(snapshot["active_missions"], sort_keys=True),
+        json.dumps(snapshot["mission_activity"], sort_keys=True),
+        json.dumps(snapshot["mission_tasks"], sort_keys=True),
         tuple(
             event.get("id")
             for event in snapshot["events"]
@@ -123,9 +184,22 @@ def _milestone(snapshot: dict[str, Any]) -> tuple[object, ...]:
                 "recovery_completed",
             }
         ),
-        tuple((row.get("id"), row.get("status")) for row in orchestration["tasks"]),
         tuple(
-            (row.get("dispatchId"), row.get("status"), row.get("review_status"))
+            tuple(row.get(field) for field in ("id", "title", "status", "acceptance"))
+            for row in orchestration["tasks"]
+        ),
+        tuple(
+            tuple(
+                row.get(field)
+                for field in (
+                    "dispatchId",
+                    "status",
+                    "review_status",
+                    "activity",
+                    "agent",
+                    "model",
+                )
+            )
             for row in orchestration["workers"]
         ),
         tuple((row["gate"], row["status"]) for row in snapshot["quality_gates"]),
@@ -136,29 +210,71 @@ def _notes_directory(path: Path, scope: Scope | None) -> Path:
     return path / f"{scope.kind}-{scope.name}" if scope else path
 
 
-def _watch(
-    args: argparse.Namespace, project: Path, config: Config, scope: Scope | None
+def _render_status(snapshot: dict[str, Any], verbose: bool) -> str:
+    from .dashboard import render_report
+    from .terminal_dashboard import render_operational
+
+    if verbose:
+        return render_report(snapshot, "markdown")
+    interactive = sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+    size = shutil.get_terminal_size(fallback=(88, 28))
+    if interactive:
+        try:
+            actual = os.get_terminal_size(sys.stdout.fileno())
+        except OSError:
+            pass
+        else:
+            if actual.columns > 0 and actual.lines > 0:
+                size = actual
+    return render_operational(
+        snapshot,
+        width=size.columns,
+        height=size.lines,
+        color=interactive and "NO_COLOR" not in os.environ,
+    )
+
+
+def watch_status(
+    args: argparse.Namespace, project: Path, pin: str, scope: Scope | None
 ) -> int:
-    from .dashboard import render_report, write_notes
+    from .dashboard import write_notes
 
     previous = None
     while True:
         try:
-            live = read_config(project, config.harness_version)
-            snapshot = _snapshot(project, live, scope)
-            milestone = _milestone(snapshot)
-            if args.notes is not None and milestone != previous:
-                write_notes(project, snapshot, _notes_directory(args.notes, scope))
-            previous = milestone
+            configured = existing(project, destination(CONFIG_NAME))
+            if configured:
+                snapshot = _snapshot(project, read_config(project, pin), scope)
+                milestone = _milestone(snapshot)
+                if args.notes is not None and milestone != previous:
+                    write_notes(project, snapshot, _notes_directory(args.notes, scope))
+                previous = milestone
+            else:
+                previous = None
+                snapshot = {
+                    "schema": 1,
+                    "project": project.name,
+                    "status": "awaiting_adoption",
+                    "mission": None,
+                    "mode": None,
+                    "checkpoint": None,
+                }
             if args.json:
                 print(
                     json.dumps(snapshot, ensure_ascii=False, allow_nan=False),
                     flush=True,
                 )
             else:
-                if sys.stdout.isatty():
+                interactive = sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+                if interactive:
                     print("\x1b[H\x1b[2J", end="")
-                print(render_report(snapshot, "markdown"), end="", flush=True)
+                print(
+                    _render_status(snapshot, args.verbose)
+                    if configured
+                    else "Aguardando a configuração do projeto.\n",
+                    end="" if interactive else "\n",
+                    flush=True,
+                )
         except (HarnessError, OSError) as error:
             print(
                 json.dumps({"schema": 1, "watch_error": str(error)}, ensure_ascii=False)
@@ -180,17 +296,16 @@ def run_continuity(
     if args.command in {"status", "report"}:
         from .dashboard import render_report, write_notes
 
-        if args.command == "status":
-            if args.watch:
-                return _watch(args, project, config, scope)
-            if args.notes is not None or args.interval is not None:
-                raise HarnessError("--notes e --interval exigem --watch em status.")
+        if args.command == "status" and (
+            args.notes is not None or args.interval is not None
+        ):
+            raise HarnessError("--notes e --interval exigem --watch em status.")
         snapshot = _snapshot(project, config, scope)
         if args.command == "status":
             if args.json:
                 output(snapshot)
             else:
-                print(render_report(snapshot, "markdown"), end="")
+                print(_render_status(snapshot, args.verbose))
         elif args.notes is not None:
             paths = write_notes(project, snapshot, _notes_directory(args.notes, scope))
             output({"notes": [str(path) for path in paths]})

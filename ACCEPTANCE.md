@@ -133,3 +133,24 @@ Execute `uv run --locked harness check all --json` em Python 3.11 e 3.13, com os
 | H4 | Duas missões simultâneas mantêm modos e revisões independentes. As precedências são observáveis, uma missão crítica resiste a downgrade e o modo acompanha transferência e recovery. O pin e os templates customizados sobrevivem ao rollback. |
 | H5 | O watch entrega JSON por linha, reflete mudanças reais, encerra com sinal e preserva notas manuais. A conclusão exige sinal explícito do runtime. |
 | H6 | Planos e relatórios reais registram protocolo e métricas observadas, orçamento e autorização. A comparação de eficácia depende de rodadas autorizadas com o modelo e critérios equivalentes. |
+
+## 0.3.1 — Operação sem inicialização recorrente
+
+```bash
+uv run --locked pytest -q tests/phase7/ tests/phase4/ tests/phase6/
+uv run --locked harness check all --json
+```
+
+Execute o gate completo em Python 3.11 e 3.13. No host dos clientes disponíveis, rode o diagnóstico nativo em ambiente descartável e transporte controlado. O piloto com geração real exige autorização de cota e recibos próprios.
+
+| ID | Evidência exigida |
+| --- | --- |
+| O1 | Terminal independente e worktree vinculado encontram uma missão única, mostram múltiplas opções e respeitam `--mission-id` e `--workflow-run`. Checkpoint legado é identificado como registrado. Retomada de outra sessão exige evidência atual e reconciliação. |
+| O2 | Uma missão Quick acompanha tarefas sem Dispatch. Atrasos, tarefas nativas e workers Orca mantêm proveniência distinta. Progresso exige critérios e evidências. Uma tarefa externa exige o Run correto e entrega liberada e revisada. |
+| O3 | Terminal estreito e redimensionável mantém leitura em `status --watch`. A visão padrão omite IDs, recibos e bytes brutos. JSON, JSON por linha, Markdown e visualização `--verbose` permanecem disponíveis. As notas refletem marcos e preservam edições manuais. Gates históricos são identificados. |
+| O4 | Bootstrap seco, aplicação, reaplicação, atualização e desinstalação preservam instruções, permissões e skills existentes. Binário ausente ou pin incompatível tem diagnóstico. Os clientes instalados são verificados com o mecanismo nativo em ambiente isolado. |
+| O5 | Leituras são passivas. Projeto novo, já configurado, existente com instruções e projeto sem stack são tratados conforme a política. Exclusão, diretório protegido, alterações pendentes relevantes e operação concorrente não geram sobrescritas. Uma missão começa com tarefa, critério, workflow e checkpoint verificáveis. |
+| O6 | A mesma sessão retoma a missão correta e alterna modos por demanda. O pin e o modo padrão mantêm seus bytes. Um worker reconhecido herda o escopo e tem operações de coordenação recusadas. |
+| O7 | O catálogo descobre skill nativa de cliente sem copiá-la. Importação por diretório ou Git preserva scripts, referências e assets. Casos de colisão, caminho inválido, symlink, atualização e mudança de hash são verificáveis. A revisão e ativação são explícitas. A seleção respeita stack, atividade, risco, provedor e política do projeto. |
+| O8 | Wheels 0.3.0 e 0.3.1 coexistem. Preview, atualização, leitura de checkpoints anteriores e rollback são exercitados. O arquivo de instruções customizado e o checkpoint original preservam os dados. |
+| O9 | Em projeto autorizado e isolado no Orca real, um prompt comum aciona descoberta, missão, tarefas, workflow, validações e atualização do painel em outro terminal. Uma segunda demanda demonstra o ciclo de worker e o recibo de liberação. Os registros distinguem clientes reais com transporte de fixture de turnos com modelos reais. |

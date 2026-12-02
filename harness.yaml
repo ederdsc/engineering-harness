@@ -1,6 +1,6 @@
 schema: 1
 project: engineering-harness
-harness_version: 0.3.0
+harness_version: 0.3.1
 profile: python
 mode: feature
 gates:

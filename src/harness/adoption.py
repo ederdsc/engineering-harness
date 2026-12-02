@@ -6,6 +6,7 @@ import argparse
 import json
 import shutil
 import sys
+import tomllib
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 
@@ -242,6 +243,75 @@ def _gates(
     }
 
 
+def _available_gates(root: Path, profile: str, component: str) -> dict[str, object]:
+    """Infer only commands evidenced by a supported manifest and local toolchain."""
+    if profile == "custom":
+        return {}
+    defaults = mapping(
+        load_yaml(resource("profiles", f"{profile}.yaml").read_bytes()), "perfil"
+    )
+    cwd = root / component
+    selected: set[str] = set()
+    if profile == "typescript" and shutil.which("npm"):
+        try:
+            package = json.loads(read_file(cwd, PurePosixPath("package.json"), 65_537))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        scripts = package.get("scripts", {}) if isinstance(package, dict) else {}
+        if isinstance(scripts, dict):
+            selected.update(
+                name
+                for name in ("lint", "typecheck", "build")
+                if isinstance(scripts.get(name), str)
+            )
+            if isinstance(scripts.get("test"), str) and scripts[
+                "test"
+            ].strip().startswith("node --test"):
+                selected.add("unit")
+        if (cwd / "package-lock.json").is_file():
+            selected.add("setup")
+    elif profile == "python" and shutil.which("uv"):
+        try:
+            locked = tomllib.loads(
+                read_file(cwd, PurePosixPath("uv.lock"), 1024 * 1024).decode()
+            )
+            manifest = tomllib.loads(
+                read_file(cwd, PurePosixPath("pyproject.toml"), 65_537).decode()
+            )
+        except (OSError, ValueError, RecursionError):
+            return {}
+        names = {
+            row.get("name")
+            for row in locked.get("package", [])
+            if isinstance(row, dict)
+        }
+        selected.add("setup")
+        selected.update(
+            name
+            for name, tool in (
+                ("lint", "ruff"),
+                ("typecheck", "mypy"),
+                ("unit", "pytest"),
+            )
+            if tool in names
+        )
+        if isinstance(manifest.get("build-system"), dict):
+            selected.add("build")
+    elif profile == "rust" and shutil.which("cargo") and (cwd / "Cargo.lock").is_file():
+        selected.update(("setup", "typecheck", "unit", "build"))
+        if shutil.which("cargo-clippy"):
+            selected.add("lint")
+    elif profile == "java" and shutil.which("mvn") and (cwd / "pom.xml").is_file():
+        selected.update(("setup", "typecheck", "build"))
+        if (cwd / "src/test").is_dir():
+            selected.add("unit")
+    return {
+        name: {**mapping(value, name), "cwd": component}
+        for name, value in defaults.items()
+        if name in selected
+    }
+
+
 def _skill_choices(
     profile: str, mode: str, requested: list[str] | None
 ) -> tuple[str, ...]:
@@ -413,7 +483,7 @@ def _plan_generated_ignore(
 
 
 def guided_init(
-    root: Path, args: argparse.Namespace, version: str
+    root: Path, args: argparse.Namespace, version: str, *, automatic: bool = False
 ) -> dict[str, object]:
     registered = _registered_config(root, version)
     stacks = _detect(root)
@@ -497,7 +567,11 @@ def guided_init(
         )
         args.max_project_workers = None if cap == "herdar" else int(cap)
 
-    gates = _gates(root, profile, component, args.gate_config)
+    gates = (
+        _available_gates(root, profile, component)
+        if automatic and registered is None
+        else _gates(root, profile, component, args.gate_config)
+    )
     resources = bootstrap_files(
         root, profile, mode, args.with_context, version, gate_override=gates
     )

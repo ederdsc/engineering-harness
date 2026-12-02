@@ -13,6 +13,8 @@ from typing import Any
 
 CANARY = "engineering-harness-native-skill-a4d71e"
 SKILL = "session-recovery"
+DEMAND = "Corrija o filtro de usuários inativos."
+BOOTSTRAP_POINTER = "harness session discover"
 
 
 def claude_stream(model: str) -> bytes:
@@ -74,7 +76,7 @@ def openai_stream(model: str, delta: dict[str, Any], reason: str) -> bytes:
     ).encode()
 
 
-def verify(agent: str, executable: str, harness: str) -> None:
+def verify(agent: str, executable: str, harness: str, bootstrap: bool = False) -> None:
     observed: set[str] = set()
 
     class Endpoint(BaseHTTPRequestHandler):
@@ -86,12 +88,14 @@ def verify(agent: str, executable: str, harness: str) -> None:
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             model = request.get("model", "fixture")
             messages = request.get("messages", [])
+            if bootstrap and BOOTSTRAP_POINTER in json.dumps(request):
+                observed.add("global-pointer")
             if self.path.startswith("/v1/messages"):
                 if CANARY in json.dumps(messages):
                     observed.add("native-content")
                 response = claude_stream(model)
             elif self.path == "/v1/chat/completions":
-                if any(
+                if bootstrap or any(
                     message.get("role") == "tool" and CANARY in json.dumps(message)
                     for message in messages
                 ):
@@ -148,23 +152,49 @@ def verify(agent: str, executable: str, harness: str) -> None:
         home.mkdir()
         host = f"http://127.0.0.1:{server.server_port}"
         subprocess.run(["git", "init", "-q", str(project)], check=True)
-        subprocess.run(
-            [
-                harness,
-                "--project",
-                str(project),
-                "skills",
-                "install",
-                "--agent",
-                agent,
-                SKILL,
-            ],
-            check=True,
-        )
-        skill_file = project / f".{agent}/skills/{SKILL}/SKILL.md"
-        with skill_file.open("a") as stream:
-            stream.write(f"\nFixture canary: {CANARY}.\n")
         environment = {"PATH": os.environ["PATH"], "HOME": str(home), "LANG": "C.UTF-8"}
+        if bootstrap:
+            subprocess.run(
+                [harness, "bootstrap", "--client", agent, "--allow-root", str(project)],
+                check=True,
+                env=environment,
+                stdout=subprocess.DEVNULL,
+            )
+        else:
+            subprocess.run(
+                [
+                    harness,
+                    "--project",
+                    str(project),
+                    "skills",
+                    "install",
+                    "--agent",
+                    agent,
+                    SKILL,
+                ],
+                check=True,
+                env=environment,
+            )
+            skill_file = project / f".{agent}/skills/{SKILL}/SKILL.md"
+            with skill_file.open("a") as stream:
+                stream.write(f"\nFixture canary: {CANARY}.\n")
+        if agent == "codex":
+            environment.update(
+                HTTP_PROXY="http://127.0.0.1:1",
+                HTTPS_PROXY="http://127.0.0.1:1",
+                ALL_PROXY="http://127.0.0.1:1",
+            )
+            result = subprocess.check_output(
+                [executable, "debug", "prompt-input", DEMAND],
+                cwd=project,
+                env=environment,
+                text=True,
+                timeout=30,
+            )
+            if BOOTSTRAP_POINTER not in result:
+                raise RuntimeError("Codex did not include the global bootstrap pointer")
+            print("codex: global bootstrap pointer verified in native prompt context")
+            return
         if agent == "claude":
             environment.update(
                 ANTHROPIC_BASE_URL=host,
@@ -181,7 +211,7 @@ def verify(agent: str, executable: str, harness: str) -> None:
                 "--tools",
                 "Skill,Read",
                 "--",
-                f"/{SKILL}",
+                DEMAND if bootstrap else f"/{SKILL}",
             ]
         else:
             subprocess.run(
@@ -235,7 +265,7 @@ def verify(agent: str, executable: str, harness: str) -> None:
                 "json",
                 "--model",
                 "harness-fixture/test",
-                f"Load the native project skill {SKILL}.",
+                DEMAND if bootstrap else f"Load the native project skill {SKILL}.",
             ]
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -257,7 +287,8 @@ def verify(agent: str, executable: str, harness: str) -> None:
         finally:
             server.shutdown()
             thread.join()
-        if result.returncode or "native-content" not in observed:
+        expected = "global-pointer" if bootstrap else "native-content"
+        if result.returncode or expected not in observed:
             raise RuntimeError(
                 f"{agent}: exit={result.returncode}, native events={sorted(observed)}\n"
                 f"{result.stdout[-1200:]}\n{result.stderr[-1200:]}"
@@ -265,15 +296,21 @@ def verify(agent: str, executable: str, harness: str) -> None:
         version = subprocess.check_output(
             [executable, "--version"], env=environment, cwd=project, text=True
         )
-        print(f"{agent} {version.strip()}: native discovery and loading verified")
+        verified = "global bootstrap pointer" if bootstrap else "native skill"
+        print(f"{agent} {version.strip()}: {verified} verified in native client")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("agent", choices=["claude", "opencode"])
+    parser.add_argument("agent", choices=["codex", "claude", "opencode"])
     parser.add_argument("executable", type=lambda value: str(Path(value).resolve()))
+    parser.add_argument("--bootstrap", action="store_true")
     args = parser.parse_args()
     harness_executable = shutil.which("harness")
     if harness_executable is None:
         parser.error("Run this script with uv run --locked python.")
-    verify(args.agent, args.executable, harness_executable)
+    if args.agent == "codex" and not args.bootstrap:
+        parser.error(
+            "Codex requires --bootstrap for its local prompt-input diagnostic."
+        )
+    verify(args.agent, args.executable, harness_executable, args.bootstrap)

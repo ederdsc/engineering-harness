@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 0.3.1 — candidata
+
+- Descoberta de missões e checkpoints no checkout e nos worktrees do mesmo Git. O painel compacto acompanha tarefas diretas, atividades declaradas, evidências do Orca e gates com indicação de validade.
+- Bootstrap global com escopo autorizado para Codex, Claude Code e OpenCode. A descoberta e a seleção de workflow acontecem por demanda. Adoção preserva instruções existentes e exige autorização de escrita.
+- Registro de skills nativas, globais e de projeto com seleção contextual, importação de pacotes completos, revisão por hash e atualização explícita.
+- Compatibilidade com JSON, Markdown, escopos e checkpoints anteriores. Migração explícita a partir da 0.3.0 e preservação de notas editadas.
+
 ## 0.3.0
 
 - Separa a validade atual dos resultados históricos de qualidade por worktree.
