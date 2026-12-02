@@ -184,17 +184,25 @@ def test_existing_instructions_and_real_gate_are_preserved(context):
             {
                 "name": "fixture",
                 "version": "1.0.0",
-                "scripts": {"lint": "node --version"},
+                "scripts": {
+                    "lint": "node --version",
+                    "test": "node --test checks.test.mjs",
+                },
             }
         )
+    )
+    (project / "checks.test.mjs").write_text(
+        "import { test } from 'node:test';\ntest('existing test', () => {});\n"
     )
     git(project, "add", ".")
     git(project, "commit", "-qm", "Existing project")
     first = begin(context, project)
     assert first["status"] == "started" and (project / "AGENTS.md").read_bytes() == own
     config = yaml.safe_load((project / "harness.yaml").read_text())
-    assert config["profile"] == "typescript" and set(config["gates"]) == {"lint"}
+    assert config["profile"] == "typescript"
+    assert set(config["gates"]) == {"lint", "unit"}
     assert call(context, project, "check", "lint", "--json")["passed"] is True
+    assert call(context, project, "check", "unit", "--json")["passed"] is True
     assert call(context, project, "session", "discover")["status"] == "configured"
 
 

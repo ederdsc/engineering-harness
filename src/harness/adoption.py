@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import tomllib
@@ -252,6 +253,7 @@ def _available_gates(root: Path, profile: str, component: str) -> dict[str, obje
     )
     cwd = root / component
     selected: set[str] = set()
+    overrides: dict[str, dict[str, object]] = {}
     if profile == "typescript" and shutil.which("npm"):
         try:
             package = json.loads(read_file(cwd, PurePosixPath("package.json"), 65_537))
@@ -264,10 +266,31 @@ def _available_gates(root: Path, profile: str, component: str) -> dict[str, obje
                 for name in ("lint", "typecheck", "build")
                 if isinstance(scripts.get(name), str)
             )
-            if isinstance(scripts.get("test"), str) and scripts[
-                "test"
-            ].strip().startswith("node --test"):
-                selected.add("unit")
+            test = scripts.get("test")
+            if isinstance(test, str):
+                command = test.split()
+                files = command[2:]
+                if command == ["node", "--test"]:
+                    selected.add("unit")
+                elif (
+                    command[:2] == ["node", "--test"]
+                    and files
+                    and not {"pretest", "posttest"}.intersection(scripts)
+                    and all(
+                        re.fullmatch(r"[a-zA-Z0-9_./][a-zA-Z0-9_./-]*", name)
+                        and not Path(name).is_absolute()
+                        and ".." not in Path(name).parts
+                        for name in files
+                    )
+                ):
+                    # Node treats flags after a positional test file as script arguments.
+                    selected.add("unit")
+                    unit = mapping(defaults["unit"], "unit")
+                    args = [part for part in unit["argv"] if part.startswith("--test-")]
+                    overrides["unit"] = {
+                        **unit,
+                        "argv": ["node", "--test", *args, *files],
+                    }
         if (cwd / "package-lock.json").is_file():
             selected.add("setup")
     elif profile == "python" and shutil.which("uv"):
@@ -306,7 +329,7 @@ def _available_gates(root: Path, profile: str, component: str) -> dict[str, obje
         if (cwd / "src/test").is_dir():
             selected.add("unit")
     return {
-        name: {**mapping(value, name), "cwd": component}
+        name: {**(overrides.get(name) or mapping(value, name)), "cwd": component}
         for name, value in defaults.items()
         if name in selected
     }
