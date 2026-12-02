@@ -11,6 +11,8 @@ harness init --guided --interactive
 
 O roteiro guiado identifica manifestos Python, TypeScript, Rust e Java e lista documentos conhecidos no projeto. Quando houver várias stacks, passe `--profile` ou escolha um `--component` que identifique uma stack. Se vários componentes usarem o mesmo perfil, indique o componente ou forneça um mapeamento de gates que descreva todos os diretórios. Timeouts, requisitos e evidências seguem o esquema usual de `harness.yaml`. A adoção de um projeto sem manifesto começa com perfil `custom`.
 
+Na adoção automática, o perfil TypeScript reconhece `node --test` e scripts simples que também listam arquivos relativos de teste. Para preservar JUnit em scripts mais elaborados, configure o gate explicitamente com o comando e o formato de evidência do projeto.
+
 O modo interativo separa a coleta de escolhas da confirmação de escrita. Use `--dry-run` para gerar o plano sem escrita. Em automações, reaplique os mesmos argumentos sem `--dry-run`. O JSON inclui arquivos preservados, criações, conflitos, gates, skills, roteamento e verificação do Orca. Um conflito de escopo ou de destino impede aplicar o plano. Os documentos e as configurações existentes permanecem com os bytes originais.
 
 Quando o projeto estiver sem `.gitignore`, a adoção guiada propõe a regra `/.harness/generated/` para as projeções locais. Em projetos com um `.gitignore` próprio, a indicação `review_generated_ignore` pede que o mantenedor revise e acrescente a regra ao arquivo existente antes de gerar notas.

@@ -5,9 +5,9 @@
 | Campo | Estado |
 | --- | --- |
 | Data do checkpoint | 2026-12-02 |
-| Marco atual | Candidata 0.3.1 com regressão e migração aprovadas. O piloto com modelo real está pendente. |
-| Git | `b90e3a7` é a base 0.3.0. O wheel candidato 0.3.1 foi gerado de `3cd42f1`. |
-| Goal | Painel, missões, adoção por demanda e registro de skills. A aprovação exige o piloto Orca com modelo real. |
+| Marco atual | Engineering Harness 0.3.1 validado em matriz e em duas missões reais do Orca. |
+| Git | `b90e3a7` é a base 0.3.0. O wheel validado da 0.3.1 foi gerado de `b016100`. |
+| Goal | Painel, missões, adoção por demanda e registro de skills. O piloto do critério O9 passou. |
 | Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
 | Fases | Fases 1 a 5 concluídas, com release e evidências locais em `dist/v0.2.0/`. |
 | Run Fase 5 | `run_faae85b67a48`. Avaliações no Dispatch `ctx_6e95a1670f64` e pilotos no `ctx_01499e9e74dd`, ambos liberados. Smoke do piloto em `run_5435a31c6baa`, com Dispatch liberado. |
@@ -56,7 +56,7 @@
 ## Checkpoint para a próxima sessão
 
 - **Missão** — construir o Engineering Harness conforme o [SPEC.md](SPEC.md), mantendo o core independente de agentes e orquestradores.
-- **Próximo recorte** — executar o [piloto Orca](docs/missions.md#piloto-no-orca) com geração quando houver autorização de cota.
+- **Próximo recorte** — aplicar a [migração documentada](docs/releases.md#migração-de-030-para-031) aos projetos escolhidos quando o mantenedor autorizar a adoção.
 - **Antes de escrever** — conferir `git status --short --branch`, inspecionar alterações existentes e reler os critérios do recorte. Se a tarefa depender de Orca, consultar seu estado e reconciliar Run, tarefas e Dispatches.
 - **Ao encerrar** — registrar objetivo, fase, coordenador, Run se houver, tarefas, workers, branches, worktrees, commits, comandos e evidências, bloqueios e próximas ações. Atualizar o marco após verificar os critérios aplicáveis.
 
@@ -78,6 +78,9 @@
 - **Orca real, sem geração.** Um terminal do Serve 1.4.278 acompanhou um checkout descartável desde a espera pela adoção até uma missão Quick com tarefa direta, lint aprovado, checkpoint e nota de conclusão. A entrada do coordenador foi roteirizada. O wheel final exibiu o mesmo gate como desatualizado após uma edição e como aprovado após reexecutar o lint. A leitura de um Run histórico pelo painel confirmou o worker Codex liberado e revisado e o modelo registrado no recibo. Os terminais de observação foram fechados. As capturas estão em `dist/v031-orca-observation`.
 - **Wheel e migração.** Duas compilações de `3cd42f1` produziram SHA-256 `7495a0e8c372711186544ba40d778e026aba493a0b1d01b778385cff37a8a7fb`. O pacote instalou em venvs limpos com Python 3.11.16 e 3.13.5. A migração e o rollback com o wheel 0.3.0 preservaram o YAML, as instruções customizadas e o checkpoint de escopo do fixture. Artefato em `dist/v0.3.1-candidate`.
 - **Regressão completa.** Em `3cd42f1`, `uv run --locked harness check all --json` passou nas duas versões de Python. Foram 258 testes selecionados em cada versão, incluindo as demonstrações Python, TypeScript, Rust e Java. Ruff, formatação, mypy, Gitleaks, auditoria das dependências e wheel passaram. O único teste excluído da matriz foi o smoke Orca que depende de geração real. Os recibos estão em `dist/v0.3.1-candidate/evidence`. O GitHub Actions passou no actionlint local.
-- **Piloto pendente.** O checkout descartável TypeScript tem baseline verde, duas demandas comuns preparadas e perfil isolado. O critério O9 aguarda autorização de cota para um coordenador e um worker. As mudanças globais de teste ficaram nos perfis descartáveis. [Protocolo do piloto](docs/missions.md#piloto-no-orca)
+- **Pré-validação do piloto.** O Node ignorou as opções de relatório JUnit quando o npm as acrescentou após um arquivo de teste explícito. A revisão `b016100` posiciona as opções antes dos arquivos no caso simples e inclui uma regressão com Node real. Gates verde e vermelho foram confirmados no clone de pré-validação.
+- **Piloto Quick.** O coordenador Codex carregou o bootstrap em perfil isolado e usou o login existente por montagem privada somente leitura. A demanda sobre o filtro de inativos abriu uma missão Quick automaticamente e concluiu a tarefa direta, com lint, três testes e checkpoint. O segundo terminal mostrou a missão e o resultado. O coordenador encontrou o binário isolado depois que a primeira consulta usou a versão 0.3.0 do `PATH` herdado.
+- **Piloto Feature.** O mesmo coordenador recebeu a demanda de gerenciamento de usuários com revisão independente e escolheu Feature. O lint e os oito testes passaram. A revisão externa aceitou o commit `e4a0a42`. O Harness confirmou e liberou um único worker do Orca, com `codex/gpt-6.2-sol` observado durante a execução. O painel em outro terminal mostrou o worker ativo e depois o evento de liberação e ambas as tarefas concluídas. [Protocolo do piloto](docs/missions.md#piloto-no-orca)
+- **Entrega 0.3.1.** Em `b016100`, os 258 testes e os gates obrigatórios passaram novamente em Python 3.11.16 e 3.13.5. A instalação, a atualização da 0.3.0 e o rollback foram repetidos com o wheel local. Dois builds produziram SHA-256 `6a3822782794bb3e96ebe1fe1bababc32e6f207552ecfdab57cc8768fb27d549`. O wheel, os recibos e as capturas estão em `dist/v0.3.1`.
 
 [Critérios 0.3.1](ACCEPTANCE.md#031--operação-sem-inicialização-recorrente) · [Migração](docs/releases.md#migração-de-030-para-031) · [Protocolo de piloto](docs/missions.md#piloto-no-orca)

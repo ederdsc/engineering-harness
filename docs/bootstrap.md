@@ -2,6 +2,8 @@
 
 Instale uma versão do Harness no host em que os terminais do Orca executam os agentes. O executável `harness` precisa estar no `PATH` desses terminais. Use o mesmo usuário e ambiente que iniciam os clientes. Execute a instalação uma vez por host e por usuário.
 
+Confirme `command -v harness` e `harness --version` em um terminal do próprio cliente. A ordem de busca de um shell de login pode trazer uma instalação anterior para o início do `PATH`. Ajuste a configuração de lançamento daquele cliente uma vez e mantenha o pin de cada projeto.
+
 ## Configuração inicial
 
 Revise os caminhos e as operações previstas sem escrever arquivos.
