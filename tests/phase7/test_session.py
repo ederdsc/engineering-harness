@@ -160,12 +160,15 @@ def test_independent_watch_sees_first_demand_without_restarting(context):
             for _ in range(10):
                 assert select.select([watch.stdout], [], [], 10)[0]
                 frame = json.loads(watch.stdout.readline())
-                if frame.get("mission"):
+                if frame.get("mission_tasks") and frame.get("checkpoint"):
                     break
             assert frame.get("mission") == "Primeira demanda"
             assert frame["mission_tasks"][0]["state"] == "pending"
+            assert frame["next_action"] == frame["checkpoint"]["next_action"]
             note = project / ".harness/generated/CURRENT_MISSION.md"
-            assert "Primeira demanda" in note.read_text()
+            note_contents = note.read_text()
+            assert "Primeira demanda" in note_contents
+            assert "PROJECT_STATE.md" not in note_contents
         finally:
             watch.send_signal(signal.SIGINT)
             assert watch.wait(timeout=10) == 130

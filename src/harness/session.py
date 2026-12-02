@@ -488,7 +488,8 @@ def start(
                 scope,
                 provider=flags.provider,
                 model=flags.model,
-                next_action=flags.next_action,
+                next_action=flags.next_action
+                or "Confirmar critérios e iniciar a implementação.",
                 reuse=True,
             )
             metadata = activity["scope"]

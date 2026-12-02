@@ -730,17 +730,14 @@ def _is_generated_note(contents: bytes) -> bool:
     )
 
 
-def _notes(snapshot: dict[str, Any], reference: str) -> dict[str, bytes]:
+def _notes(snapshot: dict[str, Any], reference: str | None) -> dict[str, bytes]:
     if "mission_activity" in snapshot:
         from .terminal_dashboard import operational_notes
 
+        state_link = f"[Estado do projeto]({reference})\n\n" if reference else ""
         return {
             name: _generated_note(
-                (
-                    f"# {title}\n\n[Estado do projeto]({reference})\n\n"
-                    + "\n".join(lines)
-                    + "\n"
-                ).encode()
+                (f"# {title}\n\n{state_link}" + "\n".join(lines) + "\n").encode()
             )
             for name, (title, lines) in operational_notes(snapshot).items()
         }
@@ -751,9 +748,14 @@ def _notes(snapshot: dict[str, Any], reference: str) -> dict[str, bytes]:
         "DECISIONS.md": ("Decisões registradas", checkpoint.get("decisions", [])),
         "COMMUNICATION_LOG.md": ("Eventos recentes", snapshot.get("events", [])),
     }
+    state_link = (
+        f"Plano mantido pela equipe em [PROJECT_STATE.md]({reference}).\n\n"
+        if reference
+        else ""
+    )
     return {
         name: _generated_note(
-            f"# {title}\n\nPlano mantido pela equipe em [PROJECT_STATE.md]({reference}).\n\n".encode()
+            f"# {title}\n\n{state_link}".encode()
             + ("\n".join(_markdown_list(value)) + "\n").encode(
                 "utf-8", "backslashreplace"
             )
@@ -770,7 +772,12 @@ def write_notes(project: Path, snapshot: dict[str, Any], directory: Path) -> lis
     except ValueError as error:
         raise HarnessError("Diretório das notas fora do projeto.") from error
     parts = relative.parts
-    reference = "../" * len(parts) + "PROJECT_STATE.md"
+    state_file = root / "PROJECT_STATE.md"
+    reference = (
+        "../" * len(parts) + state_file.name
+        if not state_file.is_symlink() and state_file.is_file()
+        else None
+    )
     notes = _notes(snapshot, reference)
     paths = {name: destination(str(relative / name)) for name in notes}
     try:
