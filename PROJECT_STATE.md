@@ -5,8 +5,8 @@
 | Campo | Estado |
 | --- | --- |
 | Data do checkpoint | 2026-12-02 |
-| Marco atual | Candidata 0.3.1 em validação, após a entrega da 0.3.0. |
-| Git | `b90e3a7` é a base 0.3.0. A tag `v0.2.0` aponta para `82646bb95ce6db99ac8bceab29be91b6e9d5b1b4`. |
+| Marco atual | Candidata 0.3.1 com regressão e migração aprovadas. O piloto com modelo real está pendente. |
+| Git | `b90e3a7` é a base 0.3.0. O wheel candidato 0.3.1 foi gerado de `3cd42f1`. |
 | Goal | Painel, missões, adoção por demanda e registro de skills. A aprovação exige o piloto Orca com modelo real. |
 | Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
 | Fases | Fases 1 a 5 concluídas, com release e evidências locais em `dist/v0.2.0/`. |
@@ -56,7 +56,7 @@
 ## Checkpoint para a próxima sessão
 
 - **Missão** — construir o Engineering Harness conforme o [SPEC.md](SPEC.md), mantendo o core independente de agentes e orquestradores.
-- **Próximo recorte** — fechar a matriz e o ensaio de migração da 0.3.1. Depois, executar o [piloto Orca](docs/missions.md#piloto-no-orca) com geração quando houver autorização de cota.
+- **Próximo recorte** — executar o [piloto Orca](docs/missions.md#piloto-no-orca) com geração quando houver autorização de cota.
 - **Antes de escrever** — conferir `git status --short --branch`, inspecionar alterações existentes e reler os critérios do recorte. Se a tarefa depender de Orca, consultar seu estado e reconciliar Run, tarefas e Dispatches.
 - **Ao encerrar** — registrar objetivo, fase, coordenador, Run se houver, tarefas, workers, branches, worktrees, commits, comandos e evidências, bloqueios e próximas ações. Atualizar o marco após verificar os critérios aplicáveis.
 
@@ -74,8 +74,10 @@
 - **Base auditada.** Em `b90e3a7`, um checkout descartável reproduziu o evento `checkpoint_created` com missão e checkpoint vazios em `status --json`. O mesmo estado apareceu com o seletor de missão. O watch anterior imprimiu 137 linhas de Markdown técnico em um terminal real. O SGC ficou fora do recorte.
 - **Estado e painel.** Um registro local no Git comum mantém missões e tarefas declaradas. A projeção observa o Orca em seu escopo, exige revisão para fechamento de uma entrega externa e lista opções em caso de ambiguidade. O watch pode aguardar a primeira adoção. A revisão de integração acrescentou reconciliação de checkpoint legado, captura de atividade declarada e proteção contra adoção durante uma operação Git.
 - **Bootstrap e catálogo.** Instruções globais curtas orientam a descoberta. A CLI controla a autorização de adoção, o pin e a autoridade para ações gerenciadas. Skills externas ficam pendentes de revisão por hash. Somente skills pertinentes são sugeridas. O worker do Orca recebe o contexto do Dispatch e da missão.
-- **Testes focados.** Ruff e mypy passaram, com 48 testes aprovados nas regressões focadas de sessão, modo e dashboard. O teste de PTY redimensionou a janela de 36×9 para 96×28. Python e TypeScript foram validados com os toolchains reais em fixtures. Codex 0.172.0, Claude Code 2.1.334 e OpenCode 1.18.34 carregaram a instrução global em ambientes descartáveis, com entrada nativa ou transporte local. O Serve 1.4.278 respondeu às consultas e confirmou um Dispatch histórico liberado.
-- **Orca real, sem geração.** Um terminal Orca acompanhou um checkout descartável desde a espera pela adoção até uma missão Quick com tarefa direta, lint aprovado, checkpoint e nota de conclusão. A entrada do coordenador foi roteirizada. A leitura do painel com o registro real de um Run histórico confirmou o worker Codex liberado e revisado e o modelo registrado no recibo. A sessão de observação foi fechada. As capturas estão em `dist/v031-orca-observation`.
-- **Próximas verificações.** Encerrar a matriz comum com isolamento de testes e conferir instalação, migração e rollback dos wheels. O piloto com duas demandas comuns e uma delegação externa exige autorização de cota. Nenhuma mudança global foi aplicada ao host real do usuário.
+- **Testes focados.** Ruff e mypy passaram, com 49 testes aprovados nas regressões focadas de sessão, modo e dashboard. O teste de PTY redimensionou a janela de 36×9 para 96×28. Os oito testes focados de notas e dashboard passaram após o ajuste de orientação inicial. A checagem validou links locais em 21 documentos. Codex 0.172.0, Claude Code 2.1.334 e OpenCode 1.18.34 carregaram a instrução global em ambientes descartáveis, com entrada nativa ou transporte local.
+- **Orca real, sem geração.** Um terminal do Serve 1.4.278 acompanhou um checkout descartável desde a espera pela adoção até uma missão Quick com tarefa direta, lint aprovado, checkpoint e nota de conclusão. A entrada do coordenador foi roteirizada. O wheel final exibiu o mesmo gate como desatualizado após uma edição e como aprovado após reexecutar o lint. A leitura de um Run histórico pelo painel confirmou o worker Codex liberado e revisado e o modelo registrado no recibo. Os terminais de observação foram fechados. As capturas estão em `dist/v031-orca-observation`.
+- **Wheel e migração.** Duas compilações de `3cd42f1` produziram SHA-256 `7495a0e8c372711186544ba40d778e026aba493a0b1d01b778385cff37a8a7fb`. O pacote instalou em venvs limpos com Python 3.11.16 e 3.13.5. A migração e o rollback com o wheel 0.3.0 preservaram o YAML, as instruções customizadas e o checkpoint de escopo do fixture. Artefato em `dist/v0.3.1-candidate`.
+- **Regressão completa.** Em `3cd42f1`, `uv run --locked harness check all --json` passou nas duas versões de Python. Foram 258 testes selecionados em cada versão, incluindo as demonstrações Python, TypeScript, Rust e Java. Ruff, formatação, mypy, Gitleaks, auditoria das dependências e wheel passaram. O único teste excluído da matriz foi o smoke Orca que depende de geração real. Os recibos estão em `dist/v0.3.1-candidate/evidence`. O GitHub Actions passou no actionlint local.
+- **Piloto pendente.** O checkout descartável TypeScript tem baseline verde, duas demandas comuns preparadas e perfil isolado. O critério O9 aguarda autorização de cota para um coordenador e um worker. As mudanças globais de teste ficaram nos perfis descartáveis. [Protocolo do piloto](docs/missions.md#piloto-no-orca)
 
 [Critérios 0.3.1](ACCEPTANCE.md#031--operação-sem-inicialização-recorrente) · [Migração](docs/releases.md#migração-de-030-para-031) · [Protocolo de piloto](docs/missions.md#piloto-no-orca)
