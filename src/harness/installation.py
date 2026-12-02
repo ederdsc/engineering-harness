@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from collections.abc import Set as AbstractSet
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from pathlib import Path, PurePosixPath
@@ -36,6 +37,7 @@ def install(
     dry_run: bool,
     *,
     compare: bool = False,
+    compare_paths: AbstractSet[PurePosixPath] = frozenset(),
     verify_existing: Callable[[PurePosixPath], None] | None = None,
 ) -> dict[str, str]:
     planned: dict[str, str] = {}
@@ -43,7 +45,9 @@ def install(
         if existing(root, path):
             if verify_existing is not None:
                 verify_existing(path)
-            if compare and read_file(root, path, len(data) + 1) != data:
+            if (compare or path in compare_paths) and read_file(
+                root, path, len(data) + 1
+            ) != data:
                 planned[str(path)] = "conflito"
             else:
                 planned[str(path)] = "preservado"
@@ -60,36 +64,43 @@ def install(
             existing(root, path)
             if verify_existing is not None:
                 verify_existing(path)
-            if compare and read_file(root, path, len(data) + 1) != data:
+            if (compare or path in compare_paths) and read_file(
+                root, path, len(data) + 1
+            ) != data:
                 planned[str(path)] = "conflito"
                 return planned
             planned[str(path)] = "preservado (criado por outra operação)"
     return planned
 
 
-def bootstrap(
+def verify_profile(
     root: Path,
+    version: str,
     profile: str | None,
     mode: str | None,
+) -> None:
+    config = read_config(root, version)
+    if (profile is not None and profile != config.profile) or (
+        mode is not None and mode != config.mode
+    ):
+        raise HarnessError(
+            "O perfil ou modo solicitado diverge da configuração existente."
+        )
+
+
+def bootstrap_files(
+    root: Path,
+    profile: str,
+    mode: str,
     with_context: bool,
-    dry_run: bool,
     version: str,
-) -> dict[str, str]:
-    config_path = destination(CONFIG_NAME)
-
-    def verify_existing(path: PurePosixPath) -> None:
-        if path == config_path:
-            config = read_config(root, version)
-            if (profile is not None and profile != config.profile) or (
-                mode is not None and mode != config.mode
-            ):
-                raise HarnessError(
-                    "O perfil ou modo solicitado diverge da configuração existente."
-                )
-
-    selected = profile or "custom"
-    profile_doc = resource("profiles", f"{selected}.yaml")
-    gates = {} if selected == "custom" else load_yaml(profile_doc.read_bytes())
+    *,
+    gate_override: dict[str, object] | None = None,
+) -> dict[PurePosixPath, bytes]:
+    profile_doc = resource("profiles", f"{profile}.yaml")
+    gates = {} if profile == "custom" else load_yaml(profile_doc.read_bytes())
+    if gate_override is not None:
+        gates = gate_override
     git_directory = common_dir(root)
     config_bytes = yaml.safe_dump(
         {
@@ -98,15 +109,15 @@ def bootstrap(
             if git_directory.name == ".git"
             else git_directory.stem,
             "harness_version": version,
-            "profile": selected,
-            "mode": mode or "quick",
+            "profile": profile,
+            "mode": mode,
             "gates": gates,
         },
         sort_keys=False,
         allow_unicode=True,
     ).encode()
     parse_config(config_bytes, version)
-    resources = {config_path: config_bytes}
+    resources = {destination(CONFIG_NAME): config_bytes}
     context = [
         (path, title)
         for path, title in CONTEXT_DOCS
@@ -125,4 +136,22 @@ def bootstrap(
             resources[destination(path)] = resource(
                 "templates", Path(path).name
             ).read_bytes()
+    return resources
+
+
+def bootstrap(
+    root: Path,
+    profile: str | None,
+    mode: str | None,
+    with_context: bool,
+    dry_run: bool,
+    version: str,
+) -> dict[str, str]:
+    def verify_existing(path: PurePosixPath) -> None:
+        if path == PurePosixPath(CONFIG_NAME):
+            verify_profile(root, version, profile, mode)
+
+    resources = bootstrap_files(
+        root, profile or "custom", mode or "quick", with_context, version
+    )
     return install(root, resources, dry_run, verify_existing=verify_existing)

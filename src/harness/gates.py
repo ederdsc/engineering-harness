@@ -5,6 +5,7 @@ import re
 import signal
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
@@ -182,7 +183,12 @@ def run_gate(
 
 
 def check(
-    project: Path, config: Config, selection: str, machine_readable: bool
+    project: Path,
+    config: Config,
+    selection: str,
+    machine_readable: bool,
+    *,
+    observe: Callable[[GateResult], None] | None = None,
 ) -> tuple[int, list[GateResult]]:
     names = (
         [name for name in GATE_NAMES if name not in {"setup", "dev"}]
@@ -201,18 +207,19 @@ def check(
     for name, gate in gates:
         if gate is None:
             status = "not_applicable" if name in config.gates else "not_configured"
-            results.append(GateResult(name, status, False))
+            result = GateResult(name, status, False)
         elif name == "build":
-            results.append(run_admitted_build(project, gate))
+            result = run_admitted_build(project, gate)
         else:
-            results.append(
-                run_gate(
-                    project,
-                    name,
-                    gate,
-                    name == "dev" and not machine_readable,
-                )
+            result = run_gate(
+                project,
+                name,
+                gate,
+                name == "dev" and not machine_readable,
             )
+        results.append(result)
+        if observe is not None and gate is not None:
+            observe(result)
     failed = any(
         result.status != "passed" and (result.required or selection != "all")
         for result in results

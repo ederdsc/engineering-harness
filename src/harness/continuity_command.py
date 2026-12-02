@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
+from time import sleep
+from typing import Any
 
 from .checkpoint import (
     export_checkpoint,
@@ -11,22 +15,24 @@ from .checkpoint import (
     save_checkpoint,
     worktree_state,
 )
-from .config import Config
-from .event_producers import latest_gates, record_event
+from .config import Config, read_config
+from .event_producers import record_event
 from .events import read_events
-from .local_state import edit_record
+from .local_state import edit_record, read_record
 from .metadata import label
+from .modes import Scope, checkpoint_decision, mode_view
 from .project import HarnessError, common_dir
 from .quota import AGENTS, provider_limits, record_limit
 from .recovery import (
-    RECOVERY,
     acknowledge,
     capture_orchestration,
     current_coordinator,
     diagnose,
+    recovery_record,
     require_local_owner,
 )
 from .routing_catalog import codex_quota
+from .validation import checkpoint_gates
 
 
 def add_continuity_parsers(
@@ -34,6 +40,11 @@ def add_continuity_parsers(
 ) -> None:
     status = commands.add_parser("status", help="mostra estado observado do projeto")
     status.add_argument("--json", action="store_true")
+    status.add_argument("--watch", action="store_true")
+    status.add_argument(
+        "--interval", type=int, choices=range(1, 301), metavar="SEGUNDOS"
+    )
+    status.add_argument("--notes", type=Path)
     report = commands.add_parser("report", help="gera relatório ou notas Markdown")
     report.add_argument("--format", choices=("json", "markdown"), default="markdown")
     report.add_argument("--notes", type=Path)
@@ -80,29 +91,108 @@ def add_continuity_parsers(
     imported.add_argument("--expect-revision", type=int, default=0)
 
 
+def _snapshot(project: Path, config: Config, scope: Scope | None) -> dict[str, Any]:
+    from .dashboard import status_snapshot
+
+    result = status_snapshot(
+        project,
+        config,
+        events=read_events(project),
+        checkpoint=read_checkpoint(common_dir(project), config.project, scope=scope),
+        scope=scope,
+    )
+    result["provider_limits"] = provider_limits(project)
+    return result
+
+
+def _milestone(snapshot: dict[str, Any]) -> tuple[object, ...]:
+    orchestration = snapshot["orchestration"]
+    return (
+        (snapshot["checkpoint"] or {}).get("revision"),
+        snapshot["mode"],
+        tuple(
+            event.get("id")
+            for event in snapshot["events"]
+            if event["kind"]
+            in {
+                "validation_failed",
+                "validation_passed",
+                "checkpoint_created",
+                "worker_released",
+                "task_completed",
+                "recovery_completed",
+            }
+        ),
+        tuple((row.get("id"), row.get("status")) for row in orchestration["tasks"]),
+        tuple(
+            (row.get("dispatchId"), row.get("status"), row.get("review_status"))
+            for row in orchestration["workers"]
+        ),
+        tuple((row["gate"], row["status"]) for row in snapshot["quality_gates"]),
+    )
+
+
+def _notes_directory(path: Path, scope: Scope | None) -> Path:
+    return path / f"{scope.kind}-{scope.name}" if scope else path
+
+
+def _watch(
+    args: argparse.Namespace, project: Path, config: Config, scope: Scope | None
+) -> int:
+    from .dashboard import render_report, write_notes
+
+    previous = None
+    while True:
+        try:
+            live = read_config(project, config.harness_version)
+            snapshot = _snapshot(project, live, scope)
+            milestone = _milestone(snapshot)
+            if args.notes is not None and milestone != previous:
+                write_notes(project, snapshot, _notes_directory(args.notes, scope))
+            previous = milestone
+            if args.json:
+                print(
+                    json.dumps(snapshot, ensure_ascii=False, allow_nan=False),
+                    flush=True,
+                )
+            else:
+                if sys.stdout.isatty():
+                    print("\x1b[H\x1b[2J", end="")
+                print(render_report(snapshot, "markdown"), end="", flush=True)
+        except (HarnessError, OSError) as error:
+            print(
+                json.dumps({"schema": 1, "watch_error": str(error)}, ensure_ascii=False)
+                if args.json
+                else f"harness: {error}",
+                flush=True,
+            )
+        sleep(args.interval or 5)
+
+
 def run_continuity(
     args: argparse.Namespace,
     project: Path,
     config: Config,
     output: Callable[[object], None],
+    *,
+    scope: Scope | None = None,
 ) -> int:
     if args.command in {"status", "report"}:
-        from .dashboard import render_report, status_snapshot, write_notes
+        from .dashboard import render_report, write_notes
 
-        snapshot = status_snapshot(
-            project,
-            config,
-            events=read_events(project),
-            checkpoint=read_checkpoint(common_dir(project), config.project),
-        )
-        snapshot["provider_limits"] = provider_limits(project)
+        if args.command == "status":
+            if args.watch:
+                return _watch(args, project, config, scope)
+            if args.notes is not None or args.interval is not None:
+                raise HarnessError("--notes e --interval exigem --watch em status.")
+        snapshot = _snapshot(project, config, scope)
         if args.command == "status":
             if args.json:
                 output(snapshot)
             else:
                 print(render_report(snapshot, "markdown"), end="")
         elif args.notes is not None:
-            paths = write_notes(project, snapshot, args.notes)
+            paths = write_notes(project, snapshot, _notes_directory(args.notes, scope))
             output({"notes": [str(path) for path in paths]})
         else:
             print(render_report(snapshot, args.format), end="")
@@ -113,7 +203,17 @@ def run_continuity(
                 raise HarnessError(
                     "--previous-owner e --expect-revision exigem --apply."
                 )
-            result = diagnose(project, config.project)
+            result = diagnose(project, config.project, scope)
+            if any(item["code"] == "corrupt_checkpoint" for item in result["blockers"]):
+                result["effective_workflow"] = {
+                    "source": "unverified",
+                    "reason": "corrupt_checkpoint",
+                    "effective": None,
+                }
+            else:
+                result["effective_workflow"] = mode_view(
+                    project, config.project, config.mode, scope
+                )
             output(result)
             return int(not result["resume_allowed"])
         if args.expect_revision is None or args.expect_revision < 1:
@@ -127,7 +227,14 @@ def run_continuity(
             revision=args.expect_revision,
         )
         result = acknowledge(
-            project, config.project, args.expect_revision, args.previous_owner
+            project,
+            config.project,
+            args.expect_revision,
+            args.previous_owner,
+            scope=scope,
+        )
+        result["effective_workflow"] = mode_view(
+            project, config.project, config.mode, scope
         )
         record_event(
             project,
@@ -177,7 +284,7 @@ def run_continuity(
         output(notice)
         return 0
     if args.action == "show":
-        checkpoint = read_checkpoint(common_dir(project), config.project)
+        checkpoint = read_checkpoint(common_dir(project), config.project, scope=scope)
         if checkpoint is None:
             output({"checkpoint": None})
             return 1
@@ -193,21 +300,58 @@ def run_continuity(
         )
         return 0
     if args.action == "export":
-        checkpoint = export_checkpoint(project, config.project, args.output)
+        checkpoint = export_checkpoint(
+            project, config.project, args.output, scope=scope
+        )
         output(
             checkpoint
             if args.output is None
             else {"output": str(args.output), "revision": checkpoint["revision"]}
         )
         return 0
-    with edit_record(project, RECOVERY) as receipt:
+    with edit_record(project, recovery_record(scope)) as receipt:
         require_local_owner(receipt)
         if args.action == "import":
             checkpoint = import_checkpoint(
-                project, config.project, args.input, args.expect_revision
+                project, config.project, args.input, args.expect_revision, scope=scope
             )
             status, source = "imported", "operator"
         else:
+            run = args.run
+            if scope is not None and scope.kind == "mission":
+                previous = (
+                    read_checkpoint(common_dir(project), config.project, scope=scope)
+                    or {}
+                )
+                saved_runtime = previous.get("orchestration")
+                previous_run = (
+                    saved_runtime.get("run")
+                    if isinstance(saved_runtime, dict)
+                    else None
+                )
+                if isinstance(previous_run, str):
+                    if run is not None and run != previous_run:
+                        raise HarnessError("A missão já está vinculada a outro Run.")
+                    run = previous_run
+            if scope and scope.kind == "run":
+                if run is not None and run != scope.name:
+                    raise HarnessError("O Run do Orca diverge do escopo do checkpoint.")
+                run = scope.name
+            if (
+                args.run is not None
+                or scope is None
+                or (scope.kind == "mission" and run is not None)
+            ):
+                orchestration = capture_orchestration(project, run, checkpoint=True)
+            elif run is not None:
+                registry = read_record(project, "orca.json") or {}
+                orchestration = (
+                    capture_orchestration(project, run, checkpoint=True)
+                    if run in registry.get("runs", {})
+                    else None
+                )
+            else:
+                orchestration = None
             checkpoint = save_checkpoint(
                 project,
                 config.project,
@@ -219,8 +363,12 @@ def run_continuity(
                 args.expect_revision,
                 requirements=args.requirement,
                 decisions=args.decision,
-                quality_gates=latest_gates(project),
-                orchestration=capture_orchestration(project, args.run),
+                quality_gates=checkpoint_gates(project, config),
+                orchestration=orchestration,
+                scope=scope,
+                workflow=checkpoint_decision(
+                    project, config.project, config.mode, scope
+                ),
             )
             status, source = "saved", "harness"
     record_event(

@@ -3,6 +3,7 @@ import os
 import subprocess
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -55,7 +56,8 @@ def test_update_preserves_customizations_and_rollback_bytes(
     dry = invoke(harness_bin, project, "update", "--dry-run")
     assert dry.returncode == 0, dry.stderr
     preview = json.loads(dry.stdout)
-    assert preview["previous"] == "0.1.0" and preview["target"] == "0.2.0"
+    installed = version("engineering-harness")
+    assert preview["previous"] == "0.1.0" and preview["target"] == installed
     assert (
         preview["documents"][".agents/skills/testing/SKILL.md"]
         == "preservado_divergente"
@@ -73,7 +75,9 @@ def test_update_preserves_customizations_and_rollback_bytes(
         preview["expected_sha256"],
     )
     assert applied.returncode == 0, applied.stderr
-    assert pinned.read_bytes() == original.replace(b'"0.1.0"', b'"0.2.0"')
+    assert pinned.read_bytes() == original.replace(
+        b'"0.1.0"', f'"{installed}"'.encode()
+    )
     assert pinned.stat().st_mode & 0o777 == 0o640
     assert invoke(harness_bin, project, "config").returncode == 0
     repeated = invoke(harness_bin, project, "update", "--dry-run")

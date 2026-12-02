@@ -26,7 +26,10 @@ from .project import HarnessError, common_dir
 PIN_FIELD = "harness_version"
 CONFIG_PATH = PurePosixPath(CONFIG_NAME)
 MAX_CONFIG = 64 * 1024 + 1
-PREDECESSORS = {"0.2.0": frozenset({"0.1.0"})}
+PREDECESSORS = {
+    "0.2.0": frozenset({"0.1.0"}),
+    "0.3.0": frozenset({"0.1.0", "0.2.0"}),
+}
 
 
 def digest(data: bytes) -> str:
@@ -161,7 +164,7 @@ def _exchange(left: int, left_name: str, right: int, right_name: str) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     rename = getattr(libc, "renameat2", None)
     if rename is None:
-        raise HarnessError("Aplicar o pin exige troca atômica de arquivos no Linux.")
+        raise HarnessError("A atualização exige troca atômica de arquivos no Linux.")
     rename.argtypes = (
         ctypes.c_int,
         ctypes.c_char_p,
@@ -178,12 +181,20 @@ def _exchange(left: int, left_name: str, right: int, right_name: str) -> None:
         raise OSError(number, os.strerror(number))
 
 
-def _publish_config(
-    project: Path, root: int, before: bytes, after: bytes, original: os.stat_result
+def replace_file_verified(
+    project: Path,
+    root: int,
+    before: bytes,
+    after: bytes,
+    original: os.stat_result,
+    *,
+    target: str = CONFIG_NAME,
 ) -> None:
     """Keep the displaced file until we can verify exactly what was replaced."""
     stash = f".harness-update-{uuid4().hex}"
-    pending = "harness.yaml"
+    pending = target
+    path = PurePosixPath(target)
+    limit = max(len(before), len(after)) + 1
     stashed = PurePosixPath(stash, pending)
     os.mkdir(stash, mode=0o700, dir_fd=root)
     preserve = False
@@ -192,18 +203,18 @@ def _publish_config(
         with directory_fd(project, (stash,)) as staging:
             atomic_write(staging, pending, after, mode=original.st_mode & 0o777)
             candidate = os.stat(pending, dir_fd=staging, follow_symlinks=False)
-            if read_file(project, CONFIG_PATH, MAX_CONFIG) != before:
+            if read_file(project, path, limit) != before:
                 raise HarnessError(
-                    "A configuração mudou antes da gravação. Gere um novo plano."
+                    "O arquivo mudou antes da gravação. Confira o conteúdo atual."
                 )
 
-            _exchange(staging, pending, root, CONFIG_NAME)
+            _exchange(staging, pending, root, target)
             preserve = True
             displaced = os.stat(pending, dir_fd=staging, follow_symlinks=False)
             if (
                 os.path.samestat(displaced, original)
                 and displaced.st_mode == original.st_mode
-                and read_file(project, stashed, MAX_CONFIG) == before
+                and read_file(project, stashed, limit) == before
             ):
                 os.fsync(root)
                 os.fsync(staging)
@@ -211,18 +222,18 @@ def _publish_config(
                 return
 
             # Restore the editor's version if the published candidate is still in place.
-            current = os.stat(CONFIG_NAME, dir_fd=root, follow_symlinks=False)
+            current = os.stat(target, dir_fd=root, follow_symlinks=False)
             if (
                 os.path.samestat(current, candidate)
-                and read_file(project, CONFIG_PATH, MAX_CONFIG) == after
+                and read_file(project, path, limit) == after
             ):
-                _exchange(staging, pending, root, CONFIG_NAME)
+                _exchange(staging, pending, root, target)
                 os.fsync(root)
                 os.fsync(staging)
                 swapped = os.stat(pending, dir_fd=staging, follow_symlinks=False)
                 if (
                     os.path.samestat(swapped, candidate)
-                    and read_file(project, stashed, MAX_CONFIG) == after
+                    and read_file(project, stashed, limit) == after
                 ):
                     preserve = False
                     raise HarnessError(
@@ -296,7 +307,7 @@ def update(
                 else:
                     payload = (json.dumps(receipt, sort_keys=True) + "\n").encode()
                     atomic_write(parent, path.name, payload)
-        _publish_config(project, root, before, after, config)
+        replace_file_verified(project, root, before, after, config)
     result["status"] = "applied"
     return result
 

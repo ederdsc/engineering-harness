@@ -1,24 +1,16 @@
 ---
 name: testing
-description: "Definir ou executar verificações para critérios de aceite e regressões."
+description: "Traduzir critérios de aceite em testes, verificar evidências de execução e detectar resultados obsoletos."
 ---
 
-# testing
+# Testes
 
-Use esta skill quando precisar definir ou executar verificações para critérios de aceite e regressões.
+1. Mapeie cada critério a um teste e identifique o executor canônico em `harness config` e `harness.yaml`. Inclua caminho normal, falha relevante e fronteira quando aplicáveis.
+2. Para regressão, reproduza a falha original em fixture descartável e execute o mesmo teste após corrigir. Valide efeitos persistidos ou saídas, além do código de processo.
+3. Execute `harness check all --json`. Confira que os gates de teste produziram evidência de casos executados e que todos os resultados obrigatórios ficaram verdes na revisão atual em `harness status --json`.
 
-## Procedimento
+Use suítes existentes e relatórios JUnit, Cargo ou Maven conforme o contrato do gate. Suítes ausentes, vazias ou totalmente puladas ficam sem evidência de teste executado.
 
-Mapeie cada critério a um comando ou caso. Exercite comportamento normal, falha relevante e caso de fronteira.
+Exemplo de teste de evidência. Em uma fixture, marque os únicos casos como pulados e confira que o gate obrigatório reprova apesar do código de saída do executor.
 
-## Ferramentas
-
-Use `harness check`, as suites existentes e relatórios estruturados do executor.
-
-## Restrições
-
-Use fixtures isoladas. Suites ausentes, vazias ou inteiramente puladas não satisfazem um gate obrigatório.
-
-## Conclusão
-
-Registre comando, resultado, evidência de execução e critérios cobertos.
+Conclua com critérios cobertos, comando, status, evidência de testes executados e referência a revisão e worktree.

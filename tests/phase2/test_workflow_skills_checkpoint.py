@@ -33,6 +33,7 @@ def test_workflow_and_skill_installation(harness_bin: str, git_project: Path) ->
     catalog = invoke(harness_bin, git_project, "skills")
     assert catalog.returncode == 0
     assert set(catalog.stdout.splitlines()) == {
+        "engineering-harness",
         "orchestration",
         "architecture",
         "backend",

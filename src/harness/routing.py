@@ -20,6 +20,7 @@ __all__ = (
     "RouteUnavailable",
     "provider_catalog",
     "resolve_route",
+    "validate_routing_policy",
 )
 
 _LEVELS = ("low", "medium", "high", "critical")
@@ -117,18 +118,11 @@ def _candidate(value: object) -> _Candidate:
     )
 
 
-def _read_policy(root: Path, path: PurePosixPath, inherited: _Policy) -> _Policy:
-    try:
-        data = read_file(root, path, 64 * 1024 + 1)
-    except FileNotFoundError:
-        return inherited
-    except OSError:
-        raise HarnessError(f"Não foi possível ler a política {path}.") from None
-
-    raw = mapping(load_yaml(data), str(path))
-    allowed_keys(raw, {"schema", "default_agent", "roles"}, str(path))
+def _parse_policy(data: bytes, label: str, inherited: _Policy) -> _Policy:
+    raw = mapping(load_yaml(data), label)
+    allowed_keys(raw, {"schema", "default_agent", "roles"}, label)
     if type(raw.get("schema")) is not int or raw["schema"] != 1:
-        raise HarnessError(f"Versão do esquema incompatível em {path}.")
+        raise HarnessError(f"Versão do esquema incompatível em {label}.")
 
     default = raw.get("default_agent", inherited.default_agent)
     default_agent = (
@@ -146,6 +140,21 @@ def _read_policy(root: Path, path: PurePosixPath, inherited: _Policy) -> _Policy
             raise HarnessError("alternatives deve ser uma lista de candidatas.")
         roles[name] = (_candidate(role.get("primary")), *map(_candidate, alternatives))
     return _Policy(roles, default_agent)
+
+
+def validate_routing_policy(data: bytes) -> None:
+    """Validate a project policy before publishing it."""
+    _parse_policy(data, "routing.yaml", _Policy({}, None))
+
+
+def _read_policy(root: Path, path: PurePosixPath, inherited: _Policy) -> _Policy:
+    try:
+        data = read_file(root, path, 64 * 1024 + 1)
+    except FileNotFoundError:
+        return inherited
+    except OSError:
+        raise HarnessError(f"Não foi possível ler a política {path}.") from None
+    return _parse_policy(data, str(path), inherited)
 
 
 def _load_policy(project: Path) -> _Policy:

@@ -1,24 +1,16 @@
 ---
 name: code-review
-description: "Verificar uma mudança em relação ao contrato, aos padrões e ao risco de regressão."
+description: "Revisar um diff a partir de uma base explícita e provar impacto, compatibilidade e riscos de regressão."
 ---
 
-# code-review
+# Revisão de código
 
-Use esta skill quando precisar verificar uma mudança em relação ao contrato, aos padrões e ao risco de regressão.
+1. Identifique base e revisão com `git merge-base` e `git rev-parse HEAD`. Compare `git diff BASE...HEAD` com critérios de aceite e regras locais.
+2. Rastreie callers, formatos persistidos, falhas e retries afetados. Para cada hipótese, encontre um caminho alcançável ou execute um teste isolado dentro do escopo.
+3. Consulte `harness status --json` e verifique se os gates correspondem à revisão, ao worktree e à configuração revisados. Use `harness check all --json` se tiver permissão para reexecutar.
 
-## Procedimento
+Use diff, código e testes como referências. Preserve o worktree quando a revisão tiver escopo somente leitura. Priorize achados comprovados por impacto e deixe as condições do ambiente explícitas.
 
-Leia o diff e os critérios. Rastreie os caminhos afetados e confirme os achados no código ou em verificações locais.
+Exemplo de achado. Uma função pública mudou a resposta para instruções antigas. Cite o caller, o contrato afetado e o comando que reproduz a regressão com dados sintéticos.
 
-## Ferramentas
-
-Use o diff Git, os testes do repositório e o resultado de gates.
-
-## Restrições
-
-Mantenha a revisão somente leitura quando esse for o escopo. Preserve a prioridade dos achados confirmados.
-
-## Conclusão
-
-Entregue achados reproduzíveis com arquivo, impacto e lacunas de verificação.
+Conclua com severidade, arquivo, impacto e evidência por achado, além dos gates ou caminhos ainda sem verificação.

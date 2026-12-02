@@ -142,6 +142,14 @@ class FixtureOrca(Orca):
         if args[1] == "worker-release":
             self.released = True
             return {"state": "released"}
+        if args[1] == "worker-list":
+            rows = (
+                [self.worker("ctx_fixture")]
+                if any(call[1] == "worker-start" for call in self.calls)
+                and not self.failure
+                else []
+            )
+            return {"workers": rows}
         return {"entries": []}
 
 

@@ -117,7 +117,7 @@ def _admission_policy_layer(
         ) from error
 
 
-def _admission_policy_root(project: Path) -> Path:
+def admission_policy_root(project: Path) -> Path:
     first = git(project, "worktree", "list", "--porcelain", "-z").split("\0", 1)[0]
     prefix = "worktree "
     if not first.startswith(prefix) or not Path(first[len(prefix) :]).is_absolute():
@@ -141,7 +141,7 @@ def load_policy(project: Path) -> Policy:
     )
     policy = _admission_policy_layer(
         global_policy,
-        _admission_policy_root(project),
+        admission_policy_root(project),
         PurePosixPath(".harness", "policy.yaml"),
         permitted - _HOST_FIELDS,
     )

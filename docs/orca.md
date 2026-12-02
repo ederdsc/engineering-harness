@@ -24,10 +24,13 @@ harness orca status --json
 harness orca worker --dispatch "$DISPATCH"
 harness orca messages
 harness orca read --dispatch "$DISPATCH"
+harness orca release --dispatch "$DISPATCH" --dry-run
 harness orca release --dispatch "$DISPATCH" --evidence 'Teste de integração aprovado no commit revisado'
 ```
 
 O modo `auto` escolhe execução direta para tarefas Quick simples, handoff nativo para pesquisa e revisão pontual sem escrita, e worker externo para implementação relevante ou risco alto. O handoff nativo retorna um brief estruturado para o coordenador usar o mecanismo do próprio provedor na sessão existente. A estratégia externa encaminha de fato o brief, agente e seletores validados ao Orca. Configure a [política de roteamento](routing.md) antes de delegar externamente.
+
+Em uma missão ou Run com workflow escopado, risco ou complexidade altos exigem Engineering. Critérios médios ou dependências exigem ao menos Feature. Use `harness mode set auto` com o mesmo escopo e os critérios indicados no erro para elevar o rigor. O plano informa o modo efetivo e preserva a decisão persistida.
 
 ```yaml
 id: validar-api
@@ -48,4 +51,21 @@ O registro identifica responsabilidade por paths e evita lançar workers concorr
 
 Após validar a tarefa e seus resultados, confirme que o worker está repousado. A liberação exige estado terminal conhecido, Git limpo, alterações commitadas dentro do escopo e referência de evidência. Se o commit ainda estiver em um branch independente, o registro indica a ausência de integração comprovada e a liberação preserva o worktree. A operação nativa arquiva o transcript do worker. A CLI exibe conteúdo de resultados apenas em `read` explícito. Trate esse conteúdo como dado vindo do agente.
 
-Se o runtime devolver erro ambíguo, a operação e o recibo ficam disponíveis para reconciliação. `status` distingue uma tentativa pendente de um worker concluído. Uma tentativa incerta mantém capacidade reservada e bloqueia uma segunda execução da mesma tarefa. Anote o ID do recibo e inspecione a operação no Orca. Os limites se aplicam ao que o Harness admitiu dentro do host e do usuário de serviço. Agentes e builds iniciados diretamente por outras ferramentas continuam a cargo de seus operadores. [Orquestração e recuperação](https://orca.dev/docs/cli/orchestration)
+## Revisão e liberação
+
+Use `status` para conferir `provenance`, `review_status` e `recommendation`. Uma atividade `idle` exige observação explícita do runtime. A recomendação `inspect_release` orienta a consultar `release --dry-run`. O plano de liberação aplica as mesmas verificações de estado, processo, escopo e Git usadas pela operação explícita. Um terminal vivo requer prova de identidade e de ausência de espera quando o runtime anuncia a capacidade de observação. Mantenha o terminal aberto até concluir a revisão. [Orquestração e recuperação](https://orca.dev/docs/cli/orchestration) · [Contrato de observação de espera](https://github.com/stablyai/orca/blob/main/docs/reference/remote-wire-compatibility.md)
+
+Para vincular uma aprovação executável, execute o gate no worktree do worker. Passe `--gate integration` no plano e na liberação para exigir um recibo aprovado e atual da revisão a liberar. `--evidence` identifica a revisão humana ou o artefato conferido.
+
+```bash
+harness orca release --dispatch "$DISPATCH" --dry-run --gate integration
+harness orca release --dispatch "$DISPATCH" --gate integration --evidence 'Revisão dos critérios e do diff'
+```
+
+Um worker gerenciado que já foi liberado pelo Orca aparece com `review_status=pending` até a revisão. O comando de liberação registra a observação externa e devolve a reserva depois de confirmar que o processo saiu. Execute `release --review-released --dry-run` e depois `release --review-released --evidence ...` para registrar o aceite do trabalho preservado. A origem `external` permanece no registro.
+
+## Proveniência e reconciliação
+
+Use o Harness para delegar tarefas administradas e liberar seus workers. Essa é a instrução operacional dos agentes. O controle técnico usa a admissão e o recibo local em conjunto com o Run, a tarefa e o worktree observados. Um Dispatch iniciado diretamente no Run gerenciado fica `unverified`. Ele pode impedir a delegação conflitante e fica indisponível como dependência gerenciada. Uma dependência já concluída no Orca precisa de aceite registrado no Harness. O Orca controla as sessões e recebe operações nativas dentro do acesso já concedido ao operador. Os controles do Harness abrangem operações que ele administra e observações disponíveis para o Run selecionado.
+
+Se o runtime devolver erro ambíguo, preserve a reserva e inspecione a requisição antes de tentar de novo. `harness recover --dry-run` mostra o que exige reconciliação. [Orquestração e recuperação](https://orca.dev/docs/cli/orchestration)

@@ -91,3 +91,5 @@ Use `harness status --json` para verificar o andamento e `harness recover --dry-
 Consulte o [guia de operação e diagnóstico](docs/operations.md) para o mapa de comandos e o [plano de adoção](docs/adoption.md) para aplicar o processo a projetos existentes.
 
 Os [projetos piloto](docs/pilots.md) exercitam os três workflows em checkouts descartáveis. A [comparação local](docs/evaluations.md) cobre 11 tarefas sintéticas com e sem Harness.
+
+Na 0.3.0, `harness init --guided --dry-run` prepara a adoção e `harness mode show` verifica o modo efetivo. Use `harness status --watch` para acompanhar gates atuais, evidências históricas e o estado dos workers. [Workflows e distribuição de arquivos](docs/workflows.md) · [Adoção guiada](docs/adoption.md)

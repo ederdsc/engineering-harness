@@ -13,11 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .config import MODES
 from .files import create_file, directory_fd, read_file
 from .git_state import worktree_inventory
 from .local_state import DIRECTORY as STATE_DIRECTORY
 from .local_state import atomic_write
 from .metadata import label
+from .modes import Scope, selected_decision, validate_decision
 from .project import HarnessError, common_dir, git
 
 STATE_FILE = "checkpoint.json"
@@ -166,10 +168,12 @@ def validate_checkpoint(value: object, project_id: str) -> dict[str, object]:
     if (
         not isinstance(value, dict)
         or type(value.get("schema")) is not int
-        or value["schema"] not in (1, 2)
+        or value["schema"] not in (1, 2, 3)
     ):
         raise HarnessError("Esquema de checkpoint inválido ou incompatível.")
     expected = BASE_FIELDS if value["schema"] == 1 else BASE_FIELDS | EXTRA_FIELDS
+    if value["schema"] == 3:
+        expected = expected | {"workflow"}
     if (
         value.keys() != expected
         or type(value["revision"]) is not int
@@ -191,7 +195,7 @@ def validate_checkpoint(value: object, project_id: str) -> dict[str, object]:
     _git_summary(value)
     for key in ("evidence", "blockers"):
         _labels(value[key], key)
-    if value["schema"] == 2:
+    if value["schema"] in (2, 3):
         for key in ("requirements", "decisions"):
             _labels(value[key], key)
         for tree in _list(value["git_worktrees"], "git_worktrees"):
@@ -210,6 +214,8 @@ def validate_checkpoint(value: object, project_id: str) -> dict[str, object]:
             if value[key] is not None and not isinstance(value[key], dict):
                 raise HarnessError(f"Metadados inválidos no checkpoint: {key}.")
             _metadata(value[key])
+    if value["schema"] == 3:
+        validate_decision(value["workflow"])
     return dict(value)
 
 
@@ -223,18 +229,45 @@ def _decode(raw: bytes, project_id: str) -> dict[str, object]:
     return validate_checkpoint(record, project_id)
 
 
+def _name(scope: Scope | None, *, previous: bool = False) -> str:
+    if scope is None:
+        return PREVIOUS_FILE if previous else STATE_FILE
+    suffix = ".previous" if previous else ""
+    return f"checkpoint-{scope.key}{suffix}.json"
+
+
+def _verify_scope(record: dict[str, object], scope: Scope | None) -> None:
+    workflow = record.get("workflow")
+    if scope is None and workflow is None:
+        return
+    if (
+        not isinstance(workflow, dict)
+        or scope is None
+        or workflow.get("scope") != scope.metadata()
+    ):
+        raise HarnessError(
+            "Informe o mesmo identificador de missão ou Run do checkpoint."
+        )
+
+
 def read_checkpoint(
-    directory: Path, project_id: str, *, previous: bool = False
+    directory: Path,
+    project_id: str,
+    *,
+    previous: bool = False,
+    scope: Scope | None = None,
 ) -> dict[str, object] | None:
     try:
         raw = read_file(
             directory,
-            PurePosixPath(STATE_DIRECTORY, PREVIOUS_FILE if previous else STATE_FILE),
+            PurePosixPath(STATE_DIRECTORY, _name(scope, previous=previous)),
             MAX_RECORD + 1,
         )
     except FileNotFoundError:
         return None
-    return _decode(raw, project_id)
+    record = _decode(raw, project_id)
+    _verify_scope(record, scope)
+    return record
 
 
 def encode(record: dict[str, object]) -> bytes:
@@ -251,18 +284,19 @@ def _write_checkpoint(
     project_id: str,
     expected: int | None,
     make: Callable[[dict[str, object] | None], dict[str, object]],
+    scope: Scope | None = None,
 ) -> dict[str, object]:
     directory = common_dir(project)
     with directory_fd(directory, (STATE_DIRECTORY,), create=True) as parent:
         lock = os.open(
-            "checkpoint.lock",
+            f"{_name(scope)}.lock" if scope else "checkpoint.lock",
             os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR,
             0o600,
             dir_fd=parent,
         )
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            previous = read_checkpoint(directory, project_id)
+            previous = read_checkpoint(directory, project_id, scope=scope)
             revision = previous["revision"] if previous else 0
             assert isinstance(revision, int)
             if expected is not None and expected != revision:
@@ -272,10 +306,16 @@ def _write_checkpoint(
             record = validate_checkpoint(
                 {**make(previous), "revision": revision + 1}, project_id
             )
+            _verify_scope(record, scope)
+            if scope is not None and previous is not None:
+                before = validate_decision(previous["workflow"])["effective"]
+                after = validate_decision(record["workflow"])["effective"]
+                if MODES.index(after) < MODES.index(before):
+                    raise HarnessError("O novo checkpoint reduziria o rigor do escopo.")
             data = encode(record)
             if previous is not None:
-                atomic_write(parent, PREVIOUS_FILE, encode(previous))
-            atomic_write(parent, STATE_FILE, data)
+                atomic_write(parent, _name(scope, previous=True), encode(previous))
+            atomic_write(parent, _name(scope), data)
             return record
         finally:
             os.close(lock)
@@ -295,10 +335,12 @@ def save_checkpoint(
     decisions: list[str] | None = None,
     quality_gates: dict[str, object] | None = None,
     orchestration: dict[str, object] | None = None,
+    scope: Scope | None = None,
+    workflow: dict[str, Any] | None = None,
 ) -> dict[str, object]:
     def make(previous: dict[str, object] | None) -> dict[str, object]:
         return {
-            "schema": 2,
+            "schema": 3 if scope else 2,
             "project": project_id,
             "saved_at": datetime.now(UTC).isoformat(),
             "mission": mission,
@@ -315,17 +357,25 @@ def save_checkpoint(
             "imported_from": previous.get("imported_from")
             if previous is not None
             else None,
+            **({"workflow": workflow} if scope else {}),
         }
 
-    return _write_checkpoint(project, project_id, expected, make)
+    return _write_checkpoint(project, project_id, expected, make, scope)
 
 
 def export_checkpoint(
-    project: Path, project_id: str, output: Path | None
+    project: Path, project_id: str, output: Path | None, *, scope: Scope | None = None
 ) -> dict[str, object]:
-    record = read_checkpoint(common_dir(project), project_id)
+    record = read_checkpoint(common_dir(project), project_id, scope=scope)
     if record is None or record["commit"] is None:
         raise HarnessError("A exportação exige checkpoint com commit Git verificável.")
+    if (
+        scope is not None
+        and selected_decision(project, project_id, scope) != record["workflow"]
+    ):
+        raise HarnessError(
+            "O workflow mudou. Salve um novo checkpoint antes de exportar."
+        )
     if output is not None and not create_file(
         output.parent.resolve(strict=True), PurePosixPath(output.name), encode(record)
     ):
@@ -334,12 +384,18 @@ def export_checkpoint(
 
 
 def import_checkpoint(
-    project: Path, project_id: str, source: Path, expected: int = 0
+    project: Path,
+    project_id: str,
+    source: Path,
+    expected: int = 0,
+    *,
+    scope: Scope | None = None,
 ) -> dict[str, object]:
     raw = read_file(
         source.parent.resolve(strict=True), PurePosixPath(source.name), MAX_RECORD + 1
     )
     record = _decode(raw, project_id)
+    _verify_scope(record, scope)
     commit = record["commit"]
     if (
         not isinstance(commit, str)
@@ -364,8 +420,8 @@ def import_checkpoint(
             "quality_gates": None,
             "orchestration": None,
             **record,
-            "schema": 2,
+            "schema": 3 if scope else 2,
             "imported_from": provenance,
         }
 
-    return _write_checkpoint(project, project_id, expected, make)
+    return _write_checkpoint(project, project_id, expected, make, scope)

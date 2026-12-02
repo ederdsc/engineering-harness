@@ -1,24 +1,17 @@
 ---
 name: ui-ux
-description: "Avaliar clareza, navegação, acessibilidade e recuperação de fluxos."
+description: "Avaliar um fluxo de interface e comprovar navegação por teclado, foco, estados da tarefa e recuperação de erro."
 ---
 
-# ui-ux
+# UI/UX
 
-Use esta skill quando precisar avaliar clareza, navegação, acessibilidade e recuperação de fluxos.
+1. Identifique usuário, tarefa, estado inicial e ponto de conclusão. Consulte o sistema de design e os critérios de acessibilidade do projeto.
+2. Percorra o fluxo com dados de desenvolvimento. Teste `Tab`, `Shift+Tab`, `Enter` e `Esc` quando pertinentes. Registre ordem de foco, foco inicial em diálogos e retorno ao controle de origem.
+3. Inspecione nomes acessíveis, erro local com mensagem acionável e estados vazio, carregando e concluído pertinentes. Repita a tarefa em viewport estreito e largo.
+4. Registre a discrepância com ambiente, passos, comportamento observado e teste de reteste. Execute o E2E configurado com `harness check e2e --json` quando disponível.
 
-## Procedimento
+Use navegador de desenvolvimento, árvore de acessibilidade e capturas com dados sintéticos. Priorize as barreiras confirmadas na tarefa do usuário. Preserve decisões de produto e permissões do recorte aprovado.
 
-Identifique usuário, tarefa e critérios. Percorra o fluxo, cheque teclado, foco e mensagens de erro e confronte os achados com o objetivo.
+Exemplo de reteste. Após abrir um modal pelo teclado, confirme que o foco entra no modal, que `Esc` fecha quando previsto e que a próxima interação volta ao botão de origem.
 
-## Ferramentas
-
-Use a interface local, a árvore de acessibilidade e capturas quando pertinentes.
-
-## Restrições
-
-Priorize barreiras observadas e mantenha decisões de produto dentro do escopo.
-
-## Conclusão
-
-Registre evidência por achado, impacto e um reteste executável.
+Conclua com passos reproduzíveis, estados exercitados, evidência por achado e resultado de reteste.

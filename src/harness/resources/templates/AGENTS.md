@@ -1,7 +1,7 @@
 # Orientações do projeto
 
-- Leia `harness.yaml` para conhecer o perfil e os gates. Use `harness workflow` para consultar o modo de trabalho.
-- Execute `harness check all` no checkout autorizado. Registre evidências antes de concluir.
-- Após trabalho substancial, preserve o estado com `harness checkpoint save` e confira o Git antes de retomar.
+- **Engineering Harness** — consulte a skill `engineering-harness` ao adotar, escolher workflow, delegar, liberar workers ou retomar. Use `harness orca` para operações gerenciadas.
+- **Validação** — execute `harness check all --json` no worktree autorizado e confirme os recibos atuais em `harness status --json`.
+- **Continuidade** — registre evidências com `harness checkpoint save` e confira `harness recover --dry-run --json` antes de retomar após uma interrupção.
 
 {context_links}

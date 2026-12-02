@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 0.3.0
+
+- Separa a validade atual dos resultados históricos de qualidade por worktree.
+- Valida o mesmo entrypoint local e em CI nas versões Python 3.11 e 3.13, com secret scanning e auditoria de dependências.
+- Adiciona adoção guiada e uma skill central de operação. Reaproveita instruções, políticas e scripts específicos do projeto.
+- Registra decisões de workflow por missão ou Run, com Auto Mode, escalonamento e checkpoints transferíveis.
+- Adiciona `status --watch`, notas por missão e recomendações de liberação. Expõe Dispatches cuja proveniência precisa de reconciliação.
+
 ## 0.2.0 — candidata local
 
 - Adiciona integração com Orca Serve, isolamento por worktree Git, ciclo de vida de workers e admissão real por projeto e host.

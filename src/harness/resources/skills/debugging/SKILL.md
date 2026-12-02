@@ -1,24 +1,16 @@
 ---
 name: debugging
-description: "Investigar uma falha, comportamento inesperado ou regressão de desempenho."
+description: "Investigar uma falha ou regressão de desempenho com reprodução mínima, hipótese testável e comparação verificável."
 ---
 
-# debugging
+# Debugging
 
-Use esta skill quando precisar investigar uma falha, comportamento inesperado ou regressão de desempenho.
+1. Registre revisão, worktree, configuração efetiva e ambiente. Capture comando, código de saída e sintoma redigido.
+2. Reduza entradas e dependências em uma fixture até obter uma reprodução curta. Formule a hipótese que explica o resultado observado e defina qual saída a refutaria.
+3. Altere uma variável por execução. Reteste o comando original e o caso isolado depois da correção. Use `harness check` no gate associado e valide o recibo atual em `harness status --json`.
 
-## Procedimento
+Use a suíte local, logs sanitizados, depurador e medições comparáveis. Para desempenho, controle entrada, duração e versão antes de comparar. Preserve o ambiente e os dados autorizados.
 
-Comece por obter uma reprodução. Reduza o caso, formule uma hipótese, teste-a e verifique a correção com a mesma reprodução.
+Exemplo de regressão. Reproduza uma falha intermitente com dois pedidos sintéticos simultâneos, confirme o efeito persistido, aplique a correção e repita o mesmo cenário.
 
-## Ferramentas
-
-Use logs sanitizados, debugger, testes e medições locais.
-
-## Restrições
-
-Proteja os dados e contenha a reprodução no ambiente de desenvolvimento.
-
-## Conclusão
-
-Registre causa observada, teste reproduzível e evidência da correção.
+Conclua com causa observada, reprodução antes e depois e teste que detecta a regressão.

@@ -1,24 +1,16 @@
 ---
 name: security
-description: "Revisar defensivamente alterações que afetam dados, permissões ou execução."
+description: "Revisar defensivamente mudanças em permissões, dados, execução e dependências com evidências de controle."
 ---
 
-# security
+# Segurança defensiva
 
-Use esta skill quando precisar revisar defensivamente alterações que afetam dados, permissões ou execução.
+1. Identifique ativos, papéis autorizados e limites de confiança a partir dos requisitos do projeto. Leia os caminhos de entrada, decisão de acesso, persistência e registro.
+2. Exercite em fixture a matriz de acesso com identidades sintéticas. Para cada operação sensível alterada, confira o caso permitido e o caso negado, inclusive a ausência de gravação ou exposição de dados após a negativa.
+3. Verifique segredos versionados, permissões, dependências bloqueadas e minimização de dados no log. Execute `harness check security --json` quando o projeto o declarar e confirme a disponibilidade dos scanners aprovados.
 
-## Procedimento
+Use política de autorização, modelos de ameaça, arquivos de lock e testes versionados como referências. Limite o trabalho a testes defensivos locais, use entradas sintéticas e registre somente identificadores ou artefatos redigidos.
 
-Identifique ativos, limites de confiança e caminhos de erro. Revise controles e valide-os com testes defensivos.
+Exemplo de verificação. Em um checkout descartável, uma identidade sem papel de escrita recebe o status esperado e o inventário persiste os mesmos registros e valores.
 
-## Ferramentas
-
-Use código, configuração, testes locais e ferramentas de auditoria aprovadas.
-
-## Restrições
-
-Preserve credenciais e permissões. Restrinja os testes ao ambiente autorizado.
-
-## Conclusão
-
-Registre achados, impacto, controle mitigador e evidência de verificação.
+Conclua com riscos associados a arquivo ou controle, verificação reproduzível dos casos permitido e negado e situação dos scanners pertinentes.

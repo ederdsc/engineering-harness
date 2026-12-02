@@ -47,3 +47,12 @@ O MVP abrange as Fases 1 e 2. As Fases 3 a 5 completam a arquitetura aprovada. A
 ## Execução orientada a Goal
 
 Adotar um Goal por fase ou por conjunto coerente de tarefas com o mesmo marco. Identificar os IDs do roadmap, os critérios correspondentes e os limites de autorização. Registrar início, evidências e próximo passo no [PROJECT_STATE.md](PROJECT_STATE.md). Concluir o Goal somente quando todos os critérios do recorte tiverem evidência. Manter trabalho futuro fora do Goal ativo. Exportadores para a infraestrutura de observabilidade e novos experimentos de avaliação exigem uma decisão de escopo própria.
+
+## 0.3.0 — Hardening e uso cotidiano
+
+1. **H1 · Recibos.** Comprovar validade por conteúdo, revisão, configuração e worktree. Fazer o painel e os checkpoints distinguirem histórico.
+2. **H2 · Pipeline.** Reaproveitar o entrypoint local em uma matriz 3.11/3.13 com Ruff, mypy, pytest, wheel e segurança.
+3. **H3 · Operação.** Criar adoção guiada e skill central. Tornar desvios de proveniência, condições de liberação e verificações pendentes visíveis no Orca.
+4. **H4 · Workflow dinâmico.** Manter o padrão versionado, persistir decisão por missão ou Run, escalar rigor e recuperar o modo pelo checkpoint.
+5. **H5 · Acompanhamento.** Adicionar watch e projeções Markdown por marco e escopo. Depende da validade de H1 e da identidade de H4.
+6. **H6 · Avaliação.** Preparar protocolo pareado e evidências para agentes reais. A coleta que usa provedor começa com autorização e orçamento.

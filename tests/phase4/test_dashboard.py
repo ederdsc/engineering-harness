@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from harness import dashboard
+from harness import dashboard, update
 from harness.admission import Admission, Policy
 from harness.checkpoint import save_checkpoint
 from harness.config import Config, Gate
@@ -116,7 +116,8 @@ def test_snapshot_without_orca_uses_mvp_git_gates_events_and_admission(
     ]
     assert snapshot["events"][-1]["fields"]["process_id"] == 123
     gates = {row["gate"]: row for row in snapshot["quality_gates"]}
-    assert gates["lint"]["status"] == "failed"
+    assert gates["lint"]["status"] == "unverified"
+    assert gates["lint"]["last_status"] == "failed"
     assert gates["lint"]["duration_seconds"] == 1.2
     assert gates["lint"]["required"] is True
     assert gates["build"]["status"] == "not_applicable"
@@ -253,7 +254,8 @@ def test_snapshot_scopes_live_orca_and_falls_back_to_enhanced_checkpoint(
     assert snapshot["checkpoint"]["orchestration"]["tasks"][0]["status"] == "pending"
     assert snapshot["checkpoint"]["requirements"] == ["Preservar a revisão"]
     assert snapshot["checkpoint"]["git_worktrees"][0]["commit"] == "abcd"
-    assert snapshot["quality_gates"][0]["status"] == "passed"
+    assert snapshot["quality_gates"][0]["status"] == "unverified"
+    assert snapshot["quality_gates"][0]["last_status"] == "passed"
     orchestration = snapshot["orchestration"]
     assert orchestration["run"] == "run_local"
     assert orchestration["status"] == "live"
@@ -346,7 +348,8 @@ def test_snapshot_accepts_flat_events_from_git_project_log(
     first, second = snapshot["events"]
     assert first["fields"]["gates"] == events[0]["gates"]
     assert second["source"] == "agent"
-    assert snapshot["quality_gates"][0]["status"] == "passed"
+    assert snapshot["quality_gates"][0]["status"] == "unverified"
+    assert snapshot["quality_gates"][0]["last_status"] == "passed"
     assert snapshot["quality_gates"][0]["source"] == "harness"
 
 
@@ -382,6 +385,26 @@ def test_notes_update_only_untouched_generated_files(git_project: Path) -> None:
     assert decisions.read_bytes() == changed
     assert manual.read_bytes() == b"Manual checkpoint\n"
     assert state.read_bytes() == b"Human plan\n"
+
+
+def test_generated_note_preserves_concurrent_manual_edit(git_project, monkeypatch):
+    notes = git_project / "notes"
+    mission = notes / "CURRENT_MISSION.md"
+    dashboard.write_notes(git_project, {"mission": "Original"}, notes)
+    exchange = update._exchange
+    edited = False
+
+    def concurrent_edit(*args):
+        nonlocal edited
+        if not edited:
+            edited = True
+            mission.write_text("manual edit\n")
+        exchange(*args)
+
+    monkeypatch.setattr(update, "_exchange", concurrent_edit)
+    with pytest.raises(HarnessError, match="Edição concorrente preservada"):
+        dashboard.write_notes(git_project, {"mission": "Changed"}, notes)
+    assert mission.read_text() == "manual edit\n"
 
 
 def test_notes_reject_escape_links_and_nonregular_targets(

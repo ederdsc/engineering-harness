@@ -58,3 +58,7 @@ O recibo de rollback é gravado no diretório Git comum antes da alteração, co
 | Model Routing | Ausente | Política de esquema 1. Catálogo por adaptador disponível |
 
 Mudanças futuras de esquema exigem testes de compatibilidade e migração explícita. Um checkout que ainda utiliza 0.1.0 pode permanecer naquela versão e no esquema de checkpoint original. [Histórico](../CHANGELOG.md) · [Orca](orca.md) · [Recuperação](recovery.md)
+
+## Migração de 0.2.0 para 0.3.0
+
+Use o binário 0.3.0 no mesmo procedimento de preview, aplicação e rollback acima. Mantenha wheel e venv separados para cada pin. O schema de configuração continua 1 e o checkpoint sem escopo continua 2. Os checkpoints de missão ou Run usam schema 3 e arquivos próprios. Exporte esses checkpoints com a 0.3.0 antes do rollback e reabra-os com um binário compatível. Os logs e checkpoints legados continuam legíveis na 0.3.0 e seus gates são históricos até uma validação com novo recibo. [Arquivos operacionais e workflows](workflows.md)

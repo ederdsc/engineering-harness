@@ -15,6 +15,7 @@ from .project import HarnessError
 
 CONTRACT = "orchestration.contract.v1"
 MODEL_SELECTION = "orchestration.worker-launch-preferences.v1"
+WORKER_STOP_VERDICT = "orchestration.worker-stop-verdict.v1"
 SAFE_CODE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\Z")
 
 
@@ -266,6 +267,11 @@ class Orca:
 
     def worker(self, dispatch: str) -> dict[str, Any]:
         return self.call("orchestration", "worker-show", "--dispatch", dispatch)
+
+    def worker_detail(self, dispatch: str) -> dict[str, Any]:
+        return self.call(
+            "orchestration", "worker-show", "--dispatch", dispatch, "--full"
+        )
 
     def read_worker(self, dispatch: str) -> dict[str, Any]:
         return self.call(

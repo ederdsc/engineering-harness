@@ -2,10 +2,48 @@
 
 Use um clone descartável na versão Git aprovada de cada projeto. Ambos os planos começam com um único workflow e os gates que o projeto já usa. A revisão dos arquivos, o piloto limpo e um gate vermelho deliberado devem preceder a incorporação ao projeto real.
 
+## Adoção guiada
+
+```bash
+harness init --guided --dry-run
+harness init --guided --interactive
+```
+
+O roteiro guiado identifica manifestos Python, TypeScript, Rust e Java e lista documentos conhecidos no projeto. Quando houver várias stacks, passe `--profile` ou escolha um `--component` que identifique uma stack. Se vários componentes usarem o mesmo perfil, indique o componente ou forneça um mapeamento de gates que descreva todos os diretórios. Timeouts, requisitos e evidências seguem o esquema usual de `harness.yaml`. A adoção de um projeto sem manifesto começa com perfil `custom`.
+
+O modo interativo separa a coleta de escolhas da confirmação de escrita. Use `--dry-run` para gerar o plano sem escrita. Em automações, reaplique os mesmos argumentos sem `--dry-run`. O JSON inclui arquivos preservados, criações, conflitos, gates, skills, roteamento e verificação do Orca. Um conflito de escopo ou de destino impede aplicar o plano. Os documentos e as configurações existentes permanecem com os bytes originais.
+
+Quando o projeto estiver sem `.gitignore`, a adoção guiada propõe a regra `/.harness/generated/` para as projeções locais. Em projetos com um `.gitignore` próprio, a indicação `review_generated_ignore` pede que o mantenedor revise e acrescente a regra ao arquivo existente antes de gerar notas.
+
+```bash
+harness init --guided --profile python --mode feature \
+  --agent codex --routing-agent codex --max-project-workers 2 \
+  --min-disk-free-mib 512 --verify-orca --dry-run
+```
+
+- **Gates** — confira os executores e diretórios propostos. Para usar o pipeline do projeto, passe `--gate-config caminho/relativo.yml` com o mapeamento do campo `gates`. Revise dependências e scripts antes de executar `harness check setup` e `harness check all --json`. O perfil Java usa Maven. Em um projeto Gradle, forneça os próprios gates.
+- **Skills** — repita `--agent` para instalar em mais de um cliente. A seleção padrão inclui `engineering-harness`, `testing` e as skills da stack e do modo. Use `--skill` repetidamente para escolher uma lista específica. Arquivos customizados são preservados e aparecem como conflito se a seleção tentar instalá-los.
+- **Roteamento** — `--routing-agent` sem seletores escreve o padrão autorizado para o projeto. Use `--routing-role`, `--routing-model` e, quando aplicável, `--routing-effort` para uma especialidade. A prévia identifica a verificação como pendente quando o catálogo ainda precisa ser consultado. A delegação continua sujeita à validação do catálogo e dos controles de capacidade. [Roteamento](routing.md)
+- **Admissão** — o worktree principal recebe a política local quando você informa limites. Worktrees vinculados herdam essa política. Limites globais continuam sob controle do operador do host. [Admissão](admission.md)
+- **Orca** — `--verify-orca` inspeciona capacidades e escopo do worktree. Com roteamento explícito, consulta também o agente e o catálogo no local de execução. Um Orca indisponível permite a adoção local e é indicado no plano. Um catálogo consultado que recuse um modelo impede aplicar a rota proposta. [Adaptador Orca](orca.md)
+
+## Workflow por missão ou Run
+
+`harness.yaml` mantém o modo padrão do projeto. Escolha um modo da missão conforme o risco e a complexidade quando ela exigir tratamento próprio.
+
+```bash
+harness mode show --mission piloto-validacao
+harness mode set auto --mission piloto-validacao --complexity medium --risk medium --independent-review
+harness --mission-id piloto-validacao workflow
+harness --mission-id piloto-validacao status --json
+```
+
+Para um Run Orca, use `mode show --run RUN` ou `mode set MODE --run RUN`. Use o mesmo escopo em outras consultas e checkpoints com `harness --workflow-run RUN ...`. Depois de interrupção, reconcilie o escopo com `recover --dry-run` antes de retomar. [Recuperação](recovery.md)
+
 ## CleanTerm
 
 1. Em clone autorizado, inventarie comandos de instalação, lint, testes e build, CIs existentes e as instruções dos agentes. Use o perfil correspondente à stack verificada. Use `custom` quando o build exigir uma composição de comandos.
-2. Execute `harness init --mode quick --profile "$PERFIL" --dry-run`. Preserve o mapa de contexto e o diretório de skills existentes. Configure os gates para chamar os scripts já utilizados e executar a mesma sequência no CI.
+2. Execute `harness init --guided --mode quick --profile "$PERFIL" --dry-run`. Preserve o mapa de contexto e o diretório de skills existentes. Configure os gates para chamar os scripts já utilizados e executar a mesma sequência no CI.
 3. Use Quick para uma correção pequena com teste reproduzível. Use Feature em uma mudança isolável depois de aprovar o piloto inicial. Para a primeira delegação Orca, selecione um único worker e um worktree com escopo de escrita explícito.
 4. Aceite a adoção quando um checkout limpo passar nos gates via CLI e CI, uma falha intencional no teste bloquear a validação, e o preview de atualização preservar as instruções próprias. Mantenha disponível o pin anterior para rollback.
 

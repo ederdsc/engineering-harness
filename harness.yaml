@@ -1,18 +1,21 @@
 schema: 1
 project: engineering-harness
-harness_version: 0.2.0
+harness_version: 0.3.0
 profile: python
 mode: feature
 gates:
   setup:
     argv: [uv, sync, --locked]
   lint:
-    argv: [uv, run, --locked, ruff, check, .]
+    argv: [bash, scripts/verify-lint]
   typecheck:
-    argv: [uv, run, --locked, mypy, src/harness]
+    argv: [uv, run, --locked, mypy, src/harness, scripts/verify-security.py, evals/__main__.py]
   unit:
-    argv: [uv, run, --locked, pytest, -q, -m, 'not orca_live', '--junitxml={report}']
+    argv: [bash, scripts/verify-tests, '--junitxml={report}']
     evidence: junit
     timeout: 900
+  security:
+    argv: [uv, run, --locked, python, scripts/verify-security.py]
+    timeout: 300
   build:
     argv: [uv, build, --wheel]

@@ -1,4 +1,5 @@
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from .compare import (
     load_suite,
     publish,
 )
+from .real import configure_commands, run_real
 
 
 def main() -> int:
@@ -20,8 +22,11 @@ def main() -> int:
     )
     command.add_argument("--suite", type=Path, required=True)
     command.add_argument("--output", type=Path, required=True)
+    configure_commands(commands)
     args = parser.parse_args()
     try:
+        if args.command != "compare":
+            return run_real(args)
         selected = load_suite(args.suite)
         check_output(args.output, args.suite)
         report = compare(selected)
@@ -29,7 +34,7 @@ def main() -> int:
     except InputError as error:
         print(f"evals: {error}", file=sys.stderr)
         return 2
-    except (ExecutionError, OSError) as error:
+    except (ExecutionError, OSError, subprocess.TimeoutExpired) as error:
         print(f"evals: {error}", file=sys.stderr)
         return 1
     return int(any(arm["inconclusive"] for arm in report["summary"].values()))

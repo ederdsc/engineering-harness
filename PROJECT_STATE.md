@@ -4,8 +4,8 @@
 
 | Campo | Estado |
 | --- | --- |
-| Data do checkpoint | 2026-12-01 |
-| Marco atual | Candidata local 0.2.0 validada. |
+| Data do checkpoint | 2026-12-02 |
+| Marco atual | Engineering Harness 0.3.0 implementado e validado em matriz local. |
 | Git | `f9361db` registra o MVP revalidado. A candidata `v0.2.0` foi construída de `82646bb95ce6db99ac8bceab29be91b6e9d5b1b4`. |
 | Goal | Fases 3, 4 e 5 implementadas, revisadas e validadas. |
 | Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
@@ -59,3 +59,12 @@
 - **Próximo recorte** — usar a candidata fixada para pilotos de adoção autorizados conforme o [plano](docs/adoption.md). A referência e as evidências da entrega estão acima.
 - **Antes de escrever** — conferir `git status --short --branch`, inspecionar alterações existentes e reler os critérios do recorte. Se a tarefa depender de Orca, consultar seu estado e reconciliar Run, tarefas e Dispatches.
 - **Ao encerrar** — registrar objetivo, fase, coordenador, Run se houver, tarefas, workers, branches, worktrees, commits, comandos e evidências, bloqueios e próximas ações. Atualizar o marco após verificar os critérios aplicáveis.
+
+## Operação 0.3.0
+
+- Baseline auditada em `baaafd1`. A tag `v0.2.0` continua em `82646bb`. As duas versões de Python aprovaram 171 testes offline antes das mudanças. A repetição isolada da matriz confirmou que o conflito inicial do build vinha da identidade de admissão compartilhada.
+- A auditoria reproduziu um verde histórico após mudar o conteúdo, os argumentos do gate e o worktree. A nova suíte exercita os três casos, além de alterações durante o gate.
+- Adoção, skill central, CI, controle de proveniência, watch e workflow por missão ou Run fazem parte deste recorte. Os checkpoints com escopo usam schema 3 e transferem o modo. Os checkpoints legados continuam legíveis.
+- A matriz local executou `uv run --locked harness check all --json` em Python 3.11.16 e 3.13.5, em checkouts isolados. Lint, formatação, mypy, pytest com 222 testes selecionados, Gitleaks, auditoria de dependências e wheel passaram. O único teste excluído da matriz foi o smoke vivo do Orca. O workflow GitHub Actions foi verificado com actionlint.
+- A consulta somente leitura ao Orca Serve 1.4.278 confirmou execução headless e a capacidade de orquestração. Os cenários de proveniência, bloqueio, review e liberação foram testados com fixtures. Os experimentos reais estão preparados com `plan-real` e `compare-real` e aguardam orçamento e autorização de consumo.
+- Wheels 0.2.0 e 0.3.0 coexistiram em ambientes limpos. A candidata instalou em Python 3.11 e 3.13. Atualização, modo por missão, checkpoint com escopo e rollback foram exercitados em fixture. O binário 0.2.0 voltou a ler o checkpoint legado e as instruções da equipe mantiveram seus bytes.

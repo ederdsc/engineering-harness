@@ -1,24 +1,17 @@
 ---
 name: architecture
-description: "Definir ou revisar interfaces, limites de confiança e decisões estruturais."
+description: "Definir ou revisar interfaces, limites de confiança e decisões estruturais com evidências de compatibilidade e recuperação."
 ---
 
-# architecture
+# Arquitetura
 
-Use esta skill quando precisar definir ou revisar interfaces, limites de confiança e decisões estruturais.
+1. Leia os requisitos e a arquitetura vigentes. Identifique pontos de entrada e desenhe os limites entre módulos e sistemas com entradas, saídas e atores autorizados.
+2. Para cada limite alterado, trace o fluxo normal, uma falha externa e a retomada. Identifique contratos de clientes existentes, migrações requeridas e impacto em dados já persistidos.
+3. Compare opções a partir das restrições do projeto. Registre em ADR contexto, decisão, consequências, dependências, hipótese verificável e retorno seguro quando aplicável.
+4. Selecione testes unitários ou de contrato para as interfaces alteradas. Para mudança de armazenamento, valide leitura de dados atuais e anteriores em base descartável. Execute os gates configurados com `harness check all --json`.
 
-## Procedimento
+Use os requisitos, ADRs e contratos versionados como referências. Use uma prova descartável quando uma decisão depender de hipótese ainda aberta. Preserve os contratos estabelecidos pelo recorte aprovado.
 
-Leia requisitos e arquitetura atual. Desenhe fluxo de dados, modos de falha e restrições. Compare alternativas pela adequação ao projeto.
+Exemplo de evidência para uma fila opcional. Reutilize um teste para verificar que a chamada síncrona devolve o contrato vigente durante indisponibilidade da fila e registre o status e a revisão que foram testados.
 
-## Ferramentas
-
-Use os documentos versionados, ADRs e uma prova local quando a decisão depender de hipótese técnica.
-
-## Restrições
-
-Registre decisões duráveis e mantenha contratos existentes no recorte aprovado.
-
-## Conclusão
-
-Registre a decisão verificável, seus efeitos e testes que protegem as interfaces.
+Conclua com decisão registrada, cada limite alterado associado a um teste e ação de recuperação ou risco remanescente explícito.

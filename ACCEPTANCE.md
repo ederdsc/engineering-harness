@@ -120,3 +120,16 @@ Os argumentos entre `<` e `>` são referências a substituir antes de executar. 
 | F5-C | O dry-run deixa o projeto intacto e apresenta mudanças e conflitos. Atualizar em fixture preserva arquivos editados, altera o pin apenas na aplicação explícita e permite voltar à versão anterior com verificação pós-rollback. |
 | F5-D | Os três pilotos isolados validam Quick, Feature e Engineering. Variantes deliberadamente inválidas reprovam o gate observado. Engineering demonstra recuperação, observabilidade e o smoke Orca no próprio checkout quando o runtime está disponível. [Comandos dos pilotos](docs/pilots.md) |
 | F5-E | O guia documenta instalação, configuração, uso, atualização, rollback, portabilidade e adoção. O estado do projeto identifica resultados reais, medições indisponíveis e a referência privada da candidata. [Guia de operação](docs/operations.md) |
+
+## 0.3.0 — Operação cotidiana
+
+Execute `uv run --locked harness check all --json` em Python 3.11 e 3.13, com os toolchains das fixtures e Gitleaks instalado por `scripts/install-gitleaks`. A suíte também aceita `uv run --locked pytest -q tests/phase6/` para diagnóstico focado.
+
+| ID | Evidência exigida |
+| --- | --- |
+| H1 | Um gate passa e fica `stale` após alterar o código ou a configuração. Outro worktree, entrada histórica e alteração durante execução ficam sem confirmação de validade. |
+| H2 | O mesmo entrypoint cobre Ruff, formatação, mypy, pytest, wheel, secret scanning e dependências nas duas versões de Python. Secret scanning reprova canário redigido. Segurança obrigatória falha quando indisponível. |
+| H3 | Dry-run guiado preserva bytes, a reaplicação é idempotente e o catálogo mantém as 13 skills anteriores. Dispatch externo no escopo gerenciado permanece sem aceite até revisão. Recomendação de liberação é somente leitura e identifica impedimentos. |
+| H4 | Duas missões simultâneas mantêm modos e revisões independentes. As precedências são observáveis, uma missão crítica resiste a downgrade e o modo acompanha transferência e recovery. O pin e os templates customizados sobrevivem ao rollback. |
+| H5 | O watch entrega JSON por linha, reflete mudanças reais, encerra com sinal e preserva notas manuais. A conclusão exige sinal explícito do runtime. |
+| H6 | Planos e relatórios reais registram protocolo e métricas observadas, orçamento e autorização. A comparação de eficácia depende de rodadas autorizadas com o modelo e critérios equivalentes. |

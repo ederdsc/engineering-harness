@@ -17,6 +17,7 @@ from .event_producers import record_event
 from .local_state import edit_record, read_record
 from .orca import (
     MODEL_SELECTION,
+    WORKER_STOP_VERDICT,
     Orca,
     OrcaError,
     object_field,
@@ -28,6 +29,7 @@ from .project import HarnessError, common_dir, git, project_root
 ORCA_RECORD = "orca.json"
 INACTIVE = frozenset({"released", "rejected"})
 SETTLED = frozenset({"succeeded", "failed"})
+UNCERTAIN_LAUNCH = frozenset({"pending", "unknown", "rejected", "model_mismatch"})
 IDENTIFIER = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\Z")
 
 
@@ -74,6 +76,98 @@ def worker_state(worker: dict[str, Any]) -> str:
         "dispatched": "assigned",
         "assigned": "assigned",
     }.get(raw or "", "unknown")
+
+
+def _reviewed(operation: dict[str, Any]) -> bool:
+    review = operation.get("review")
+    return bool(
+        isinstance(review, dict)
+        and string_field(review.get("evidence"))
+        and string_field(review.get("head"))
+        and operation.get("status") == "released"
+        and operation.get("review_status") != "pending"
+    )
+
+
+def worker_provenance(
+    worker: dict[str, Any],
+    run: str,
+    operation: dict[str, Any] | None,
+    *,
+    managed_run: bool,
+) -> dict[str, str]:
+    """Explain observable ownership separately from the native lifecycle."""
+    status = worker_state(worker)
+    if not managed_run:
+        provenance, review, action = "external", "unverified", "inspect_external"
+    elif (
+        operation is None
+        or operation.get("run") != run
+        or worker.get("runId", run) != run
+        or worker.get("dispatchId") != operation.get("dispatch")
+        or not string_field(worker.get("taskId"))
+        or worker.get("taskId") != operation.get("task")
+        or not _same_workspace(worker.get("workspace"), operation.get("workspace"))
+        or operation.get("status") in UNCERTAIN_LAUNCH
+        or operation.get("launch_provenance") == "unverified"
+    ):
+        provenance, review, action = "unverified", "unverified", "reconcile_provenance"
+    elif status == "released":
+        if _reviewed(operation):
+            provenance, review, action = "managed", "reviewed", "none"
+        else:
+            provenance, review, action = "managed", "pending", "review_external_release"
+    elif operation.get("status") in {"release_pending", "release_unknown"}:
+        provenance, review, action = "managed", "pending", "reconcile_release"
+    elif worker.get("waitingOnHuman") not in (None, False, "unknown"):
+        provenance, review, action = "managed", "pending", "respond_to_worker"
+    elif status in {"reviewing", "failed"}:
+        provenance, review, action = "managed", "required", "inspect_release"
+    else:
+        provenance, review, action = "managed", "pending", "observe"
+    activity = (
+        "waiting_operator"
+        if action == "respond_to_worker"
+        else "released"
+        if status == "released"
+        else "idle"
+        if worker.get("activity") == "idle"
+        or worker.get("terminalState") == "reclaimable"
+        and string_field(worker.get("autoReleaseAt"))
+        else "unknown"
+    )
+    return {
+        "provenance": provenance,
+        "review_status": review,
+        "recommendation": action,
+        "activity": activity,
+    }
+
+
+def _workspace(value: object) -> str | None:
+    if isinstance(value, dict):
+        return string_field(value.get("id")) or string_field(value.get("path"))
+    return string_field(value)
+
+
+def task_review_states(workers: list[dict[str, Any]]) -> dict[str, str]:
+    states: dict[str, str] = {}
+    rank = {"unverified": 0, "pending": 1, "required": 2, "reviewed": 3}
+    for worker in workers:
+        task = string_field(worker.get("taskId"))
+        state = string_field(worker.get("review_status")) or "unverified"
+        if task and rank.get(state, 0) < rank.get(states.get(task, ""), 4):
+            states[task] = state
+    return states
+
+
+def _same_workspace(first: object, second: object) -> bool:
+    left, right = _workspace(first), _workspace(second)
+    if left is None or right is None:
+        return False
+    if "::" in left and "::" in right:
+        return left == right
+    return left.split("::", 1)[-1] == right.split("::", 1)[-1]
 
 
 class Orchestration:
@@ -251,13 +345,48 @@ class Orchestration:
         operations = [
             entry for entry in workers_in(record).values() if entry.get("run") == run
         ]
-        workers = [self.worker_summary(worker) for worker in self.orca.workers(run)]
+        operations_by_dispatch = {
+            entry["dispatch"]: entry
+            for entry in operations
+            if string_field(entry.get("dispatch"))
+        }
+        repo = identifier(self.project_worktree().get("repoId"), "repo")
+        paths = self._local_worktree_paths()
+        observed = self.orca.workers(run)
+        workers = [
+            {
+                **self.worker_summary(worker),
+                **worker_provenance(
+                    worker,
+                    run,
+                    operations_by_dispatch.get(worker.get("dispatchId")),
+                    managed_run=True,
+                ),
+            }
+            for worker in observed
+            if worker.get("dispatchId") in operations_by_dispatch
+            or _workspace(worker.get("workspace")) is None
+            or self._project_workspace(worker.get("workspace"), repo, paths)
+        ]
+        task_states = task_review_states(workers)
+        foreign_tasks = {
+            worker.get("taskId") for worker in observed
+        } - task_states.keys()
         return {
             "run": run,
             "coordinator_bound": self.orca.current_run() == run,
             "tasks": [
-                {key: row.get(key) for key in ("id", "title", "status", "updatedAt")}
+                {
+                    **{
+                        key: row.get(key)
+                        for key in ("id", "title", "status", "updatedAt")
+                    },
+                    "acceptance": task_states.get(
+                        string_field(row.get("id")) or "", "unverified"
+                    ),
+                }
                 for row in self.orca.tasks(run)
+                if row.get("id") not in foreign_tasks
             ],
             "workers": workers,
             "operations": operations,
@@ -285,6 +414,93 @@ class Orchestration:
             entry = object_field(workers_in(record)[operation], "local_operation")
             entry.update(update)
             return dict(entry)
+
+    def _local_worktree_paths(self) -> set[str]:
+        return {
+            field.removeprefix("worktree ")
+            for field in git(
+                self.project, "worktree", "list", "--porcelain", "-z"
+            ).split("\0")
+            if field.startswith("worktree ")
+        }
+
+    @staticmethod
+    def _project_workspace(value: object, repo: str, paths: set[str]) -> bool:
+        workspace = _workspace(value)
+        return bool(
+            workspace and (workspace in paths or workspace.startswith(f"{repo}::"))
+        )
+
+    def _check_native_workers(
+        self,
+        run: str,
+        repo: str,
+        workspace: str | None,
+        brief: Brief,
+        operations: list[dict[str, Any]],
+    ) -> None:
+        by_dispatch = {
+            row.get("dispatch"): row for row in operations if row.get("dispatch")
+        }
+        local_tasks = {
+            row.get("task"): row
+            for row in operations
+            if row.get("run") == run and row.get("task")
+        }
+        verified_dependencies = set()
+        dependencies = set(brief.depends_on)
+        dependency_status = (
+            {
+                row.get("id"): row.get("status")
+                for row in self.orca.tasks(run)
+                if row.get("id") in dependencies
+            }
+            if dependencies
+            else {}
+        )
+        native_paths = self._local_worktree_paths()
+        for worker in self.orca.workers(run):
+            task = string_field(worker.get("taskId"))
+            observed_workspace = _workspace(worker.get("workspace"))
+            operation = by_dispatch.get(worker.get("dispatchId"))
+            state = worker_provenance(worker, run, operation, managed_run=True)
+            if state["provenance"] == "managed" and (
+                worker_state(worker) != "released"
+                and state["recommendation"] != "reconcile_release"
+                or state["review_status"] == "reviewed"
+            ):
+                if task not in dependencies:
+                    continue
+                if task in dependency_status and (
+                    dependency_status[task] != "completed"
+                    or state["review_status"] == "reviewed"
+                ):
+                    verified_dependencies.add(task)
+                    continue
+            if task in dependencies or (
+                task in local_tasks and local_tasks[task].get("task_key") == brief.id
+            ):
+                raise HarnessError(
+                    "Tarefa ou dependência sem aceite verificável. Reconcilie o Dispatch no Orca."
+                )
+            if (
+                self._project_workspace(observed_workspace, repo, native_paths)
+                or _same_workspace(observed_workspace, workspace)
+                or observed_workspace is None
+                and worker.get("runId", run) == run
+            ) and (
+                _same_workspace(observed_workspace, workspace)
+                or worker_state(worker) != "released"
+                and brief.write
+            ):
+                raise HarnessError(
+                    "Worker do Orca sem controle comprovado em escopo conflitante. "
+                    "Inspecione o Run antes de delegar."
+                )
+        if not dependencies <= verified_dependencies:
+            raise HarnessError(
+                "As dependências precisam ter Dispatch gerenciado e verificável no mesmo Run Orca."
+            )
 
     def start(
         self,
@@ -367,12 +583,7 @@ class Orchestration:
             args += ["--model", model]
         if effort:
             args += ["--effort", effort]
-        dependencies = set(brief.depends_on)
-        if dependencies:
-            if not dependencies <= {row.get("id") for row in self.orca.tasks(run_id)}:
-                raise HarnessError(
-                    "As dependências precisam pertencer ao mesmo Run Orca."
-                )
+        if brief.depends_on:
             args += ["--deps", json.dumps(brief.depends_on)]
         operation = uuid4().hex
         with edit_record(self.project, ORCA_RECORD) as record:
@@ -395,6 +606,9 @@ class Orchestration:
                     )
             if attempts >= max_attempts:
                 raise HarnessError("Limite de tentativas atingido para a tarefa.")
+            self._check_native_workers(
+                run_id, repo, workspace, brief, list(operations.values())
+            )
             operations[operation] = {
                 "operation": operation,
                 "status": "pending",
@@ -609,37 +823,291 @@ class Orchestration:
         return {"dispatch": dispatch, "message": receipt.get("messageId")}
 
     def release(
-        self, dispatch: str, evidence: str, capacity: Capacity
+        self,
+        dispatch: str,
+        evidence: str,
+        capacity: Capacity,
+        *,
+        review_released: bool = False,
+        verify_gate: Callable[[Path, str], str] | None = None,
     ) -> dict[str, Any]:
+        entry, worker, action, review = self._release_check(dispatch, review_released)
+        if action in {"already_reviewed", "external_review_pending"}:
+            capacity.settle_worker(entry["operation"])
+            return entry
+        if action == "record_external_release":
+            stored = self.remember_start(
+                entry["operation"],
+                {
+                    "status": "released",
+                    "release_origin": "external",
+                    "review_status": "pending",
+                    "launch_provenance": worker_provenance(
+                        worker, entry["run"], entry, managed_run=True
+                    )["provenance"],
+                },
+            )
+            capacity.settle_worker(entry["operation"])
+            record_event(
+                self.project,
+                "worker_released",
+                source="runtime",
+                run=entry["run"],
+                task=entry["task"],
+                dispatch=dispatch,
+                status="review_pending",
+                reason="external_release",
+            )
+            return stored
+        assert review is not None
+        head = review["head"]
+        gate_receipt = (
+            verify_gate(Path(review["worktree"]), head)
+            if verify_gate is not None
+            else None
+        )
+        published = self.read_results(dispatch)
+        projection = published.get("projection")
+        provider = projection.get("provider") if isinstance(projection, dict) else None
+        review.update(
+            {
+                "evidence": evidence,
+                "observed_model": {
+                    "agent": string_field(provider.get("id")),
+                    "model": string_field(provider.get("model")),
+                    "source": "orca_worker_projection",
+                }
+                if isinstance(provider, dict)
+                else None,
+                "reviewed_at": now(),
+            }
+        )
+        if gate_receipt is not None:
+            review["gate_receipt"] = gate_receipt
+        prior_status = entry["status"]
+        with edit_record(self.project, ORCA_RECORD) as record:
+            current = workers_in(record)[entry["operation"]]
+            if current["status"] != prior_status:
+                raise HarnessError("O estado da liberação mudou. Inspecione no Orca.")
+            path = Path(review["worktree"])
+            if base_commit(path, "HEAD") != head or git(
+                path,
+                "-c",
+                "core.fsmonitor=false",
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+            ):
+                raise HarnessError("O estado do Git mudou depois da revisão.")
+            observed_now = self.orca.worker(dispatch)
+            if any(
+                observed_now.get(field) != worker.get(field)
+                for field in (
+                    "dispatchId",
+                    "runId",
+                    "taskId",
+                    "workspace",
+                    "state",
+                    "terminalState",
+                    "liveness",
+                    "waitingOnHuman",
+                )
+            ):
+                raise HarnessError("O estado do worker mudou depois da revisão.")
+            current.update(
+                status="release_pending" if action == "release" else "released",
+                review=review,
+                review_status="pending" if action == "release" else "reviewed",
+            )
+            if action == "review_external_release":
+                current["release_origin"] = "external"
+        if action == "review_external_release":
+            capacity.settle_worker(entry["operation"])
+            return {
+                **entry,
+                "status": "released",
+                "review": review,
+                "release_origin": "external",
+                "review_status": "reviewed",
+            }
+        try:
+            receipt = self.orca.call(
+                "orchestration", "worker-release", "--dispatch", dispatch, mutation=True
+            )
+            state = receipt.get("state")
+            if state != "released" and not (
+                state == "already_released"
+                and self.orca.worker(dispatch).get("terminalState") == "released"
+            ):
+                raise OrcaError(str(state or "release_unconfirmed"), uncertain=True)
+        except OrcaError as error:
+            state = (
+                "release_pending"
+                if error.code == "release_pending"
+                else "release_unknown"
+            )
+            self.remember_start(
+                entry["operation"],
+                {
+                    "status": state if error.uncertain else prior_status,
+                    "release_request_id": error.request_id,
+                    "release_reason": error.code,
+                },
+            )
+            raise
+        capacity.settle_worker(entry["operation"])
+        stored = self.remember_start(
+            entry["operation"],
+            {
+                "status": "released",
+                "released_at": now(),
+                "release_origin": "harness" if state == "released" else "external",
+                "review_status": "reviewed",
+            },
+        )
+        details = {
+            "run": entry["run"],
+            "task": entry["task"],
+            "dispatch": dispatch,
+            "revision": head,
+            "evidence": "runtime_receipt",
+        }
+        if review["task_status"] == "completed":
+            record_event(
+                self.project,
+                "task_completed",
+                source="runtime",
+                status="completed",
+                **details,
+            )
+        record_event(
+            self.project,
+            "worker_released",
+            source="runtime",
+            status="released",
+            **details,
+        )
+        return stored
+
+    def inspect_release(
+        self,
+        dispatch: str,
+        *,
+        review_released: bool = False,
+        verify_gate: Callable[[Path, str], str] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            entry, worker, action, review = self._release_check(
+                dispatch, review_released
+            )
+            receipt = (
+                verify_gate(Path(review["worktree"]), review["head"])
+                if review is not None and verify_gate is not None
+                else None
+            )
+        except (HarnessError, OSError) as error:
+            return {"dispatch": dispatch, "ready": False, "reason": str(error)}
+        return {
+            "dispatch": dispatch,
+            **worker_provenance(worker, entry["run"], entry, managed_run=True),
+            "ready": True,
+            "action": action,
+            "requires_evidence": review is not None,
+            "git": review,
+            "gate_receipt": receipt,
+        }
+
+    def _release_check(
+        self, dispatch: str, review_released: bool
+    ) -> tuple[dict[str, Any], dict[str, Any], str, dict[str, Any] | None]:
         entry, worker = self.scoped_worker(dispatch)
         self.authorized_run(entry["run"])
-        if worker.get("terminalState") == "released":
-            capacity.settle_worker(entry["operation"])
-            return self.remember_start(entry["operation"], {"status": "released"})
-        if entry["status"] in {"release_pending", "release_unknown"}:
+        workspace = _workspace(worker.get("workspace"))
+        if workspace is None or not _same_workspace(workspace, entry.get("workspace")):
+            raise HarnessError(
+                "Worktree do worker indisponível ou divergente do registro."
+            )
+        released = worker.get("terminalState") == "released"
+        if released and worker.get("liveness") != "exited":
+            raise HarnessError("O processo do worker liberado continua incerto.")
+        if released and entry.get("status") == "released" and _reviewed(entry):
+            return entry, worker, "already_reviewed", None
+        if released and not review_released:
+            if (
+                entry.get("status") == "released"
+                and entry.get("release_origin") == "external"
+                and entry.get("review_status") == "pending"
+            ):
+                return entry, worker, "external_review_pending", None
+            return entry, worker, "record_external_release", None
+        if review_released and not released:
+            raise HarnessError(
+                "A revisão externa exige um terminal já liberado no Orca."
+            )
+        if not released and entry["status"] in {"release_pending", "release_unknown"}:
             raise HarnessError(
                 "Liberação anterior pendente. Consulte o recibo e o estado no Orca."
+            )
+        if (
+            worker_provenance(worker, entry["run"], entry, managed_run=True)[
+                "provenance"
+            ]
+            != "managed"
+        ):
+            raise HarnessError(
+                "Launch sem proveniência comprovada. Reconcilie o Dispatch."
             )
         tasks = {row.get("id"): row for row in self.orca.tasks(entry["run"])}
         status = tasks.get(entry["task"], {}).get("status")
         if (
             worker.get("state") not in SETTLED
             or status not in {"completed", "failed"}
-            or worker.get("liveness") not in {"live", "exited"}
-            or worker.get("waitingOnHuman")
-            or worker.get("terminalState") not in {"reclaimable", "retained"}
+            or (worker.get("state"), status)
+            not in {("succeeded", "completed"), ("failed", "failed")}
+            or not released
+            and (
+                worker.get("liveness") not in {"live", "exited"}
+                or worker.get("waitingOnHuman")
+                or worker.get("terminalState") not in {"reclaimable", "retained"}
+            )
         ):
             raise HarnessError(
                 "O estado da tarefa, do worker ou do terminal repousado ainda é incerto."
             )
-        workspace = string_field(worker.get("workspace"))
-        if workspace is None or workspace != entry["workspace"]:
-            raise HarnessError(
-                "Worktree do worker indisponível ou divergente do registro."
-            )
-        tree = self.project_worktree(f"id:{workspace}")
+        if not released and WORKER_STOP_VERDICT in self.orca.probe().capabilities:
+            detail = self.orca.worker_detail(dispatch)
+            observation = object_field(detail.get("observation"), "worker_observation")
+            resource = object_field(detail.get("terminalResource"), "worker_terminal")
+            if (
+                resource.get("ownerDispatchId") != dispatch
+                or observation.get("exactWorker") is not True
+                or observation.get("status") != worker["liveness"]
+                or worker.get("activity") == "working"
+                or worker["liveness"] == "live"
+                and (
+                    "agentWait" not in observation
+                    or observation["agentWait"] is not None
+                )
+            ):
+                raise HarnessError(
+                    "O processo ou a espera do worker não foi confirmado pelo Orca."
+                )
+        recorded_workspace = _workspace(entry.get("workspace"))
+        assert recorded_workspace is not None
+        tree = self.project_worktree(
+            f"id:{recorded_workspace}"
+            if "::" in recorded_workspace
+            else f"path:{recorded_workspace}"
+        )
         path = Path(tree["path"])
-        if git(path, "status", "--porcelain=v1", "--untracked-files=all"):
+        if git(
+            path,
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=all",
+        ):
             raise HarnessError(
                 "Preserve e revise o trabalho não commitado antes de liberar o worker."
             )
@@ -680,87 +1148,17 @@ class Orchestration:
             and integration_ref.startswith("refs/heads/")
             else None
         )
-        published = self.read_results(dispatch)
-        projection = published.get("projection")
-        provider = projection.get("provider") if isinstance(projection, dict) else None
-        observed = (
+        return (
+            entry,
+            worker,
+            "review_external_release" if released else "release",
             {
-                "agent": string_field(provider.get("id")),
-                "model": string_field(provider.get("model")),
-                "source": "orca_worker_projection",
-            }
-            if isinstance(provider, dict)
-            else None
+                "head": head,
+                "worktree": str(path),
+                "integrated": integrated,
+                "task_status": status,
+            },
         )
-        with edit_record(self.project, ORCA_RECORD) as record:
-            current = workers_in(record)[entry["operation"]]
-            if current["status"] != entry["status"]:
-                raise HarnessError("O estado da liberação mudou. Inspecione no Orca.")
-            current.update(
-                {
-                    "status": "release_pending",
-                    "review": {
-                        "evidence": evidence,
-                        "head": head,
-                        "worktree": str(path),
-                        "integrated": integrated,
-                        "observed_model": observed,
-                        "reviewed_at": now(),
-                    },
-                }
-            )
-        try:
-            receipt = self.orca.call(
-                "orchestration", "worker-release", "--dispatch", dispatch, mutation=True
-            )
-            state = receipt.get("state")
-            if state != "released" and not (
-                state == "already_released"
-                and self.orca.worker(dispatch).get("terminalState") == "released"
-            ):
-                raise OrcaError(str(state or "release_unconfirmed"), uncertain=True)
-        except OrcaError as error:
-            state = (
-                "release_pending"
-                if error.code == "release_pending"
-                else "release_unknown"
-            )
-            self.remember_start(
-                entry["operation"],
-                {
-                    "status": state if error.uncertain else entry["status"],
-                    "release_request_id": error.request_id,
-                    "release_reason": error.code,
-                },
-            )
-            raise
-        capacity.settle_worker(entry["operation"])
-        stored = self.remember_start(
-            entry["operation"], {"status": "released", "released_at": now()}
-        )
-        details = {
-            "run": entry["run"],
-            "task": entry["task"],
-            "dispatch": dispatch,
-            "revision": head,
-            "evidence": "runtime_receipt",
-        }
-        if status == "completed":
-            record_event(
-                self.project,
-                "task_completed",
-                source="runtime",
-                status="completed",
-                **details,
-            )
-        record_event(
-            self.project,
-            "worker_released",
-            source="runtime",
-            status="released",
-            **details,
-        )
-        return stored
 
     def read_results(self, dispatch: str) -> dict[str, Any]:
         self.scoped_worker(dispatch)

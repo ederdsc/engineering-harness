@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 || $(uname -s) != Linux ]]; then
+    printf 'Uso em Linux: bash scripts/install-gitleaks DIRETORIO_LOCAL\n' >&2
+    exit 2
+fi
+
+version=8.30.1
+case "$(uname -m)" in
+    x86_64)
+        platform=x64
+        checksum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        ;;
+    aarch64)
+        platform=arm64
+        checksum=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+        ;;
+    *)
+        printf 'Arquitetura sem binário Gitleaks fixado.\n' >&2
+        exit 2
+        ;;
+esac
+
+install_directory=$1
+mkdir -p -- "$install_directory"
+if [[ -e "$install_directory/gitleaks" || -L "$install_directory/gitleaks" ]]; then
+    printf 'O destino já contém um executável ou link gitleaks.\n' >&2
+    exit 2
+fi
+
+download=$(mktemp -d)
+trap 'find "$download" -depth -delete' EXIT
+asset="gitleaks_${version}_linux_${platform}.tar.gz"
+curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+    "https://github.com/gitleaks/gitleaks/releases/download/v$version/$asset" \
+    --output "$download/$asset"
+(cd "$download" && printf '%s  %s\n' "$checksum" "$asset" | sha256sum --check --strict)
+tar -xzf "$download/$asset" -C "$download" gitleaks
+install -m 0755 -- "$download/gitleaks" "$install_directory/gitleaks"

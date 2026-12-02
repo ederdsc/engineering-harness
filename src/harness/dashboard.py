@@ -20,25 +20,34 @@ from .admission import Admission, load_policy, resource_snapshot
 from .config import Config
 from .files import create_file, destination, directory_fd, existing, read_file
 from .git_state import worktree_inventory
-from .local_state import atomic_write, read_record
+from .local_state import read_record
 from .metadata import SENSITIVE_TEXT
+from .modes import Scope, mode_view
 from .orca import SAFE_CODE, Orca, OrcaError, string_field
-from .orchestration import ORCA_RECORD, Orchestration
+from .orchestration import (
+    ORCA_RECORD,
+    Orchestration,
+    task_review_states,
+    worker_provenance,
+)
 from .project import HarnessError, common_dir, project_root
+from .update import replace_file_verified
+from .validation import recent_receipts
 
 RECENT_EVENTS = 50
 NOTE_MARKER = b"<!-- engineering-harness:generated:v1:"
 GATE_FIELDS = "gate status required duration_seconds exit_code reason evidence"
-TASK_FIELDS = "id taskId task title status state dispatch dispatchId workspace createdAt updatedAt"
+TASK_FIELDS = "id taskId task title status state dispatch dispatchId workspace createdAt updatedAt acceptance"
 WORKER_FIELDS = (
     "id dispatchId taskId runId workspace liveness terminalState status state "
     "agent model model_source process_id processId terminal createdAt startedAt "
-    "completedAt updatedAt lastActivityAt"
+    "completedAt updatedAt lastActivityAt autoReleaseAt waitingOnHuman "
+    "provenance review_status recommendation activity"
 )
 OPERATION_FIELDS = (
     "operation run task task_key dispatch status reason request_id workspace terminal "
     "base_commit integration_ref runtime_state started_at attempted_at released_at "
-    "release_reason release_request_id process_id write"
+    "release_reason release_request_id process_id write review_status release_origin"
 )
 
 
@@ -184,8 +193,11 @@ def _checkpoint(
             else gate_snapshot
         )
         result["quality_gates"] = [
-            _pick(gate, GATE_FIELDS + " timestamp source") for gate in _rows(gate_rows)
+            {**_pick(gate, GATE_FIELDS + " timestamp source"), "validity": "historical"}
+            for gate in _rows(gate_rows)
         ]
+    if isinstance(checkpoint.get("workflow"), dict):
+        result["workflow"] = checkpoint["workflow"]
     if isinstance(checkpoint.get("orchestration"), dict):
         saved = _mapping(checkpoint["orchestration"])
         run = saved.get("run")
@@ -225,15 +237,20 @@ def _live_orchestration(
     record: dict[str, Any],
     fallback: dict[str, Any],
     now: datetime,
+    *,
+    scoped: bool = False,
 ) -> None:
     orca = Orca(project)
     orca.probe().require()
     current = _run_id(orca.current_run())
     registered = _mapping(record.get("runs"))
     candidate = fallback["run"]
-    run = current if current in registered else None
-    if run is None:
-        run = candidate if candidate in registered else current
+    if scoped:
+        run = candidate if candidate in registered else None
+    else:
+        run = current if current in registered else None
+        if run is None:
+            run = candidate if candidate in registered else current
     if run is None:
         if candidate:
             fallback.update(status="unverified", reason="run_scope_unverified")
@@ -265,7 +282,10 @@ def _live_orchestration(
         workspace = worker.get("workspace")
         if worker.get("runId") not in (None, run) or not (
             _project_workspace(workspace, workspaces)
-            or (workspace is None and dispatch in operation_by_dispatch)
+            or (
+                workspace is None
+                and (run in registered or dispatch in operation_by_dispatch)
+            )
         ):
             task_id = string_field(worker.get("taskId"))
             if task_id:
@@ -273,6 +293,14 @@ def _live_orchestration(
             continue
         row = _worker_metadata(worker)
         row["status"] = Orchestration.worker_summary(worker)["status"]
+        row.update(
+            worker_provenance(
+                worker,
+                run,
+                operation_by_dispatch.get(dispatch or ""),
+                managed_run=run in registered,
+            )
+        )
         if row.get("model"):
             row["model_source"] = "orca"
         else:
@@ -307,6 +335,7 @@ def _live_orchestration(
         return
 
     tasks = []
+    task_reviews = task_review_states(workers)
     for task in orca.tasks(run):
         if task.get("runId") not in (None, run):
             continue
@@ -321,7 +350,9 @@ def _live_orchestration(
                 and not task.get("dispatchId")
             )
         if task_id is not None and scoped:
-            tasks.append(_pick(task, TASK_FIELDS))
+            row = _pick(task, TASK_FIELDS)
+            row["acceptance"] = task_reviews.get(task_id, "unverified")
+            tasks.append(row)
     run_metadata = _run_metadata(_mapping(registered.get(run)))
     try:
         reply = orca.call("orchestration", "run-show", "--id", run, "--full")
@@ -349,6 +380,7 @@ def _orchestration(
     worktrees: list[dict[str, Any]],
     saved: dict[str, Any],
     now: datetime,
+    scope: Scope | None = None,
 ) -> dict[str, Any]:
     result = {
         "status": "unavailable",
@@ -362,6 +394,12 @@ def _orchestration(
         "coordinator_bound": None,
         **saved,
     }
+    if scope:
+        if scope.kind == "run":
+            result["run"] = scope.name
+        elif result["run"] is None:
+            result.update(status="no_project_run")
+            return result
     try:
         record = read_record(project, ORCA_RECORD) or {}
     except (HarnessError, OSError):
@@ -384,7 +422,9 @@ def _orchestration(
         if operations:
             result["operations"] = operations
     try:
-        _live_orchestration(project, worktrees, record, result, now)
+        _live_orchestration(
+            project, worktrees, record, result, now, scoped=scope is not None
+        )
     except OrcaError as error:
         result["reason"] = error.code
     except (HarnessError, OSError, UnicodeError):
@@ -419,7 +459,10 @@ def _events(
 
 
 def _quality_gates(
-    config: Config, checkpoint: dict[str, Any], events: list[dict[str, Any]]
+    project: Path,
+    config: Config,
+    checkpoint: dict[str, Any],
+    events: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     gates = {
         name: {
@@ -465,9 +508,21 @@ def _quality_gates(
         ),
     ):
         name = string_field(gate.get("gate"))
-        if name is not None:
+        if name is not None and (name == "all" or name in config.gates):
             previous = gates.get(name, {})
-            gates[name] = {**_pick(previous, "required"), **gate}
+            if previous.get("status") == "not_applicable":
+                continue
+            gates[name] = {
+                **gate,
+                **_pick(previous, "required"),
+                "last_status": gate["status"],
+                "status": "unverified",
+                "validity": "unverified",
+                "reason": "no_matching_receipt",
+            }
+    for name, receipt in recent_receipts(project, config).items():
+        if name == "all" or (name in config.gates and config.gates[name] is not None):
+            gates[name] = {**_pick(gates.get(name, {}), "required"), **receipt}
     return list(gates.values())
 
 
@@ -477,6 +532,7 @@ def status_snapshot(
     *,
     events: list[dict[str, Any]],
     checkpoint: dict[str, object] | None,
+    scope: Scope | None = None,
 ) -> dict[str, Any]:
     project = project_root(project)
     now = datetime.now(UTC)
@@ -484,8 +540,9 @@ def status_snapshot(
     recorded = saved or {}
     worktrees = _git_worktrees(project)
     orchestration = _orchestration(
-        project, worktrees, recorded.get("orchestration", {}), now
+        project, worktrees, recorded.get("orchestration", {}), now, scope
     )
+    workflow = mode_view(project, config.project, config.mode, scope)
     history = _events(events, project, config.project)
     resources = resource_snapshot(project)
     managed_workers: list[dict[str, Any]] = []
@@ -525,7 +582,8 @@ def status_snapshot(
         "project_root": str(project),
         "generated_at": now.isoformat(),
         "mission": recorded.get("mission"),
-        "mode": config.mode,
+        "mode": workflow["effective"],
+        "workflow": workflow,
         "coordinator": run.get("coordinator_handle") or recorded.get("coordinator"),
         "blockers": recorded.get("blockers", []),
         "next_action": recorded.get("next_action"),
@@ -545,7 +603,7 @@ def status_snapshot(
             for key in ("tasks", "workers", "operations")
         },
         "git_worktrees": worktrees,
-        "quality_gates": _quality_gates(config, recorded, history),
+        "quality_gates": _quality_gates(project, config, recorded, history),
         "events": history[-RECENT_EVENTS:],
         "managed_workers": managed_workers,
         "resources": resources,
@@ -711,9 +769,16 @@ def write_notes(project: Path, snapshot: dict[str, Any], directory: Path) -> lis
                     len(previous) <= 2 * 1024 * 1024
                     and previous != content
                     and _is_generated_note(previous)
-                    and read_file(root, path, len(previous) + 1) == previous
                 ):
-                    atomic_write(parent, name, content)
+                    original = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                    replace_file_verified(
+                        root.joinpath(*parts),
+                        parent,
+                        previous,
+                        content,
+                        original,
+                        target=name,
+                    )
                     updated.append(root / path)
         return updated
     except OSError as error:

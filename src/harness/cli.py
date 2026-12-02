@@ -7,6 +7,7 @@ from importlib.metadata import version
 from pathlib import Path
 from time import monotonic
 
+from .adoption import add_guided_arguments, guided_init, require_guided_options
 from .config import (
     CONFIG_NAME,
     GATE_NAMES,
@@ -20,22 +21,29 @@ from .event_producers import record_event
 from .files import destination, existing
 from .gates import check, validated_directory
 from .installation import SKILL_DIRS, bootstrap, install, resource
+from .local_state import read_record
+from .modes import SIGNALS, Scope, add_mode_parser, mode_view, select_scope, set_mode
 from .orca import Orca, OrcaError
 from .orca_command import add_orca_parser, run_orca
 from .project import HarnessError, project_root
 from .update import add_update_parser, update
+from .validation import Validation
 
 
 def cli(version_pin: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="harness", description="Engineering Harness")
     parser.add_argument("--version", action="version", version=f"harness {version_pin}")
     parser.add_argument("--project", type=Path, default=Path.cwd(), metavar="CAMINHO")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--mission-id")
+    scope.add_argument("--workflow-run")
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init", help="adota o Harness em um repositório Git")
     init.add_argument("--profile", choices=PROFILES)
     init.add_argument("--mode", choices=MODES)
     init.add_argument("--with-context", action="store_true")
     init.add_argument("--dry-run", action="store_true")
+    add_guided_arguments(init)
     doctor = commands.add_parser(
         "doctor", help="inspeciona pré-requisitos sem executar gates"
     )
@@ -57,6 +65,7 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     add_continuity_parsers(commands)
     add_orca_parser(commands)
     add_update_parser(commands)
+    add_mode_parser(commands)
     return parser
 
 
@@ -91,6 +100,31 @@ def skills_command(args: argparse.Namespace) -> int:
     return print_install(install(root, contents, args.dry_run, compare=True))
 
 
+def _orca_run_scope(args: argparse.Namespace, root: Path) -> Scope | None:
+    if explicit := getattr(args, "run", None):
+        return Scope("run", explicit)
+    if args.orca_action not in {"plan", "delegate", "release", "send"}:
+        return None
+    registry = read_record(root, "orca.json") or {}
+    runs = registry.get("runs", {})
+    if not runs:
+        return None
+    if dispatch := getattr(args, "dispatch", None):
+        rows = registry.get("operations", {}).values()
+        match = {row.get("run") for row in rows if row.get("dispatch") == dispatch}
+        selected = next(iter(match)) if len(match) == 1 else None
+    else:
+        try:
+            selected = Orca(root).current_run()
+        except OrcaError:
+            return None
+    return (
+        Scope("run", selected)
+        if isinstance(selected, str) and selected in runs
+        else None
+    )
+
+
 def run(args: argparse.Namespace, pin: str) -> int:
     if args.command == "skills":
         return skills_command(args)
@@ -104,6 +138,11 @@ def run(args: argparse.Namespace, pin: str) -> int:
         print_json(update(root, pin, args))
         return 0
     if args.command == "init":
+        require_guided_options(args)
+        if args.guided:
+            plan = guided_init(root, args, pin)
+            print_json(plan)
+            return 2 if plan["conflicts"] else 0
         return print_install(
             bootstrap(
                 root, args.profile, args.mode, args.with_context, args.dry_run, pin
@@ -113,7 +152,56 @@ def run(args: argparse.Namespace, pin: str) -> int:
         print_json({"root": str(root), "harness_version": pin, "configured": False})
         return 0
     config = read_config(root, pin)
+    if args.command == "mode":
+        explicit = select_scope(
+            args.mode_mission, args.mode_run_id, use_environment=False
+        )
+        scope = explicit or select_scope(args.mission_id, args.workflow_run)
+        if args.mode_action == "set":
+            if scope is None:
+                raise HarnessError(
+                    "Informe --mission ou --run para ajustar o workflow."
+                )
+            facts = {
+                key: value
+                for key in ("complexity", "risk", *SIGNALS)
+                if (value := getattr(args, key)) is not None
+            }
+            set_mode(root, config.project, scope, args.requested_mode, facts)
+        print_json(mode_view(root, config.project, config.mode, scope))
+        return 0
+    scope = select_scope(args.mission_id, args.workflow_run)
     if args.command == "orca":
+        if hasattr(args, "run") and scope is not None and scope.kind == "run":
+            if args.run is not None and args.run != scope.name:
+                raise HarnessError("O Run do Orca diverge do escopo de workflow.")
+            args.run = scope.name
+        run_scope = _orca_run_scope(args, root)
+        effective_scope = scope or run_scope
+        workflow = mode_view(root, config.project, config.mode, effective_scope)
+        args.orca_run_scope = None
+        if scope is not None and scope.kind == "mission" and run_scope is not None:
+            run_mode = mode_view(root, config.project, config.mode, run_scope)
+            if run_mode["source"] == "scoped":
+                args.orca_run_scope = run_scope
+                if MODES.index(run_mode["effective"]) > MODES.index(
+                    workflow["effective"]
+                ):
+                    raise HarnessError(
+                        "O Run exige um workflow mais rigoroso. Reclassifique a missão."
+                    )
+        if scope is None and workflow["source"] == "scoped":
+            scope = effective_scope
+        if (
+            scope is not None
+            and scope.kind == "run"
+            and args.orca_action == "run-create"
+        ):
+            raise HarnessError(
+                "Selecione o identificador do novo Run depois de criá-lo."
+            )
+        args.workflow_scope = scope
+        args.effective_mode = workflow["effective"]
         return run_orca(args, root, config, print_json)
     if args.command in {"doctor", "config"}:
         data: dict[str, object] = {
@@ -163,16 +251,20 @@ def run(args: argparse.Namespace, pin: str) -> int:
         print_json(data)
         return 0
     if args.command == "workflow":
+        effective = mode_view(root, config.project, config.mode, scope)["effective"]
         print(
-            resource("workflows", f"{config.mode}.md").read_text(encoding="utf-8"),
+            resource("workflows", f"{effective}.md").read_text(encoding="utf-8"),
             end="",
         )
         return 0
     if args.command == "check":
         started = monotonic()
+        validation = Validation(root, config)
         record_event(root, "validation_started", source="harness", gate=args.gate)
         try:
-            code, results = check(root, config, args.gate, args.json)
+            code, results = check(
+                root, config, args.gate, args.json, observe=validation.observe
+            )
         except (HarnessError, OSError):
             record_event(
                 root,
@@ -183,6 +275,10 @@ def run(args: argparse.Namespace, pin: str) -> int:
                 duration_seconds=monotonic() - started,
             )
             raise
+        try:
+            validation.save(args.gate, code)
+        except (HarnessError, OSError):
+            print("harness: recibo de validação indisponível.", file=sys.stderr)
         record_event(
             root,
             "validation_failed" if code else "validation_passed",
@@ -206,7 +302,7 @@ def run(args: argparse.Namespace, pin: str) -> int:
                     f"{result.gate}: {result.status} ({result.duration_seconds:.4f}s)"
                 )
         return code
-    return run_continuity(args, root, config, print_json)
+    return run_continuity(args, root, config, print_json, scope=scope)
 
 
 def main() -> int:

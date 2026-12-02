@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+validation_state=$(mktemp -d)
+trap 'find "$validation_state" -depth -delete' EXIT
+export XDG_STATE_HOME="$validation_state/state"
+export XDG_CONFIG_HOME="$validation_state/config"
+uv run --locked pytest -q -m 'not orca_live' "$@"

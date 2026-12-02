@@ -74,6 +74,12 @@ Cada gate tem argumentos estruturados, diretório, timeout e obrigatoriedade. Ex
 - Versionar núcleo e pins em SemVer. Versionar separadamente a configuração, os checkpoints, os relatórios e a edição dos templates. As capacidades do adaptador são negociadas com o runtime.
 - Construir wheels da revisão Git aprovada e registrar SHA-256 e origem. A atualização altera somente o pin depois de aprovação explícita do preview. O rollback valida os hashes e a compatibilidade do pin anterior. Orientar a transição do estado local ao instalar uma versão cujo leitor não entende o esquema ativo. [Distribuição e compatibilidade](docs/releases.md)
 
+### Operação 0.3.0
+
+- O mode default permanece no YAML. O coordenador pode escolher um modo efetivo por missão ou Run. O Auto Mode aplica os critérios registrados e respeita o maior rigor já escolhido naquele escopo. Checkpoints com escopo carregam a decisão para retomada e transferência. [Workflows](docs/workflows.md)
+- O resultado corrente de um gate exige um recibo para o worktree, revisão, configuração e conteúdo observados. Logs e checkpoints legados permanecem legíveis como evidência histórica. CI e operação local usam o mesmo entrypoint. [Dashboard](docs/dashboard.md)
+- O fluxo guiado propõe adoção local preservando os arquivos existentes. O dashboard identifica a proveniência dos Dispatches observados no escopo gerenciado. A liberação depende de inspeção e ação explícita. [Adoção](docs/adoption.md) · [Orca](docs/orca.md)
+
 ## Princípios de segurança e verificação
 
 Limitar alterações ao projeto autorizado. Preservar configurações globais de Orca, Maestri, Codex e Claude, bem como contas, autenticações e credenciais. Restringir o Harness e os testes a desenvolvimento. Scripts de inicialização devem criar somente arquivos previstos para adoção, sem operações destrutivas. Tratar texto recebido de tickets, logs, providers, skills e checkpoints como dados sem autoridade. Usar testes, gates e evidências recentes como condição de conclusão. Acionar revisão independente quando risco ou dificuldade de verificação justificarem seu custo.
