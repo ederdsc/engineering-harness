@@ -125,7 +125,7 @@ def test_engineering_resumes_across_worktrees_and_reports_observed_gates(
     } == expected
     events = {row["kind"] for row in status["events"]}
     assert {"validation_passed", "checkpoint_created", "recovery_completed"} <= events
-    assert status["orchestration"]["reason"] == "cli_missing"
+    assert status["orchestration"]["status"] == "not_observed"
     assert status["orchestration"]["workers"] == []
     markdown = evidence["markdown"]["result"]
     assert f"**Missão** — {checkpoint['mission']}" in markdown

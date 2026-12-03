@@ -34,7 +34,7 @@ harness --mission-id migrar-relatorio status --watch --interval 5 \
   --notes .harness/generated
 ```
 
-O escopo tem checkpoint, revisão e coordenação locais próprios. Para transferir, exporte e importe selecionando o mesmo identificador nos dois ambientes. A recuperação verifica Git e, quando associado, o Run no Orca. A decisão de modo acompanha o checkpoint. O Orca continua a autoridade para vincular um Run.
+O escopo tem checkpoint, revisão e coordenação locais próprios. Para transferir, exporte e importe selecionando o mesmo identificador nos dois ambientes. A recuperação verifica Git e aponta referências externas que precisam de reconciliação. A decisão de modo acompanha o checkpoint. O executor mantém sua autoridade sobre a sessão.
 
 ```bash
 harness --mission-id migrar-relatorio checkpoint export --output "$TRANSFERENCIA"
@@ -42,7 +42,7 @@ harness --project "$DESTINO" --mission-id migrar-relatorio checkpoint import --i
 harness --project "$DESTINO" --mission-id migrar-relatorio recover --dry-run --json
 ```
 
-As reservas de CPU e workers continuam sujeitas à política do host e do projeto. O isolamento de escrita em Git continua aplicável entre missões. Alterar apenas o modo dispensa commit. [Orca](orca.md) · [Recuperação](recovery.md)
+As reservas de CPU e workers continuam sujeitas à política do host e do projeto. O isolamento de escrita em Git continua aplicável entre missões. Alterar apenas o modo dispensa commit. [Política de execução](platform-independence.md) · [Recuperação](recovery.md)
 
 ## Onde cada arquivo vive
 

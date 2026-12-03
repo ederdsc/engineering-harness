@@ -13,14 +13,14 @@ O roteiro guiado identifica manifestos Python, TypeScript, Rust e Java e lista d
 
 Na adoção automática, o perfil TypeScript reconhece `node --test` e scripts simples que também listam arquivos relativos de teste. Para preservar JUnit em scripts mais elaborados, configure o gate explicitamente com o comando e o formato de evidência do projeto.
 
-O modo interativo separa a coleta de escolhas da confirmação de escrita. Use `--dry-run` para gerar o plano sem escrita. Em automações, reaplique os mesmos argumentos sem `--dry-run`. O JSON inclui arquivos preservados, criações, conflitos, gates, skills, roteamento e verificação do Orca. Um conflito de escopo ou de destino impede aplicar o plano. Os documentos e as configurações existentes permanecem com os bytes originais.
+O modo interativo separa a coleta de escolhas da confirmação de escrita. Use `--dry-run` para gerar o plano sem escrita. Em automações, reaplique os mesmos argumentos sem `--dry-run`. O JSON inclui arquivos preservados, criações, conflitos, gates, skills, roteamento e verificações opcionais. Um conflito de escopo ou de destino impede aplicar o plano. Os documentos e as configurações existentes permanecem com os bytes originais.
 
 Quando o projeto estiver sem `.gitignore`, a adoção guiada propõe a regra `/.harness/generated/` para as projeções locais. Em projetos com um `.gitignore` próprio, a indicação `review_generated_ignore` pede que o mantenedor revise e acrescente a regra ao arquivo existente antes de gerar notas.
 
 ```bash
 harness init --guided --profile python --mode feature \
   --agent codex --routing-agent codex --max-project-workers 2 \
-  --min-disk-free-mib 512 --verify-orca --dry-run
+  --min-disk-free-mib 512 --dry-run
 ```
 
 - **Gates** — confira os executores e diretórios propostos. Para usar o pipeline do projeto, passe `--gate-config caminho/relativo.yml` com o mapeamento do campo `gates`. Revise dependências e scripts antes de executar `harness check setup` e `harness check all --json`. O perfil Java usa Maven. Em um projeto Gradle, forneça os próprios gates.
@@ -40,13 +40,13 @@ harness --mission-id piloto-validacao workflow
 harness --mission-id piloto-validacao status --json
 ```
 
-Para um Run Orca, use `mode show --run RUN` ou `mode set MODE --run RUN`. Use o mesmo escopo em outras consultas e checkpoints com `harness --workflow-run RUN ...`. Depois de interrupção, reconcilie o escopo com `recover --dry-run` antes de retomar. [Recuperação](recovery.md)
+Para usar um escopo de execução identificado por Run, use `mode show --run RUN` ou `mode set MODE --run RUN`. Use o mesmo escopo em outras consultas e checkpoints com `harness --workflow-run RUN ...`. Depois de interrupção, reconcilie o escopo com `recover --dry-run` antes de retomar. [Recuperação](recovery.md)
 
 ## CleanTerm
 
 1. Em clone autorizado, inventarie comandos de instalação, lint, testes e build, CIs existentes e as instruções dos agentes. Use o perfil correspondente à stack verificada. Use `custom` quando o build exigir uma composição de comandos.
 2. Execute `harness init --guided --mode quick --profile "$PERFIL" --dry-run`. Preserve o mapa de contexto e o diretório de skills existentes. Configure os gates para chamar os scripts já utilizados e executar a mesma sequência no CI.
-3. Use Quick para uma correção pequena com teste reproduzível. Use Feature em uma mudança isolável depois de aprovar o piloto inicial. Para a primeira delegação Orca, selecione um único worker e um worktree com escopo de escrita explícito.
+3. Use Quick para uma correção pequena com teste reproduzível. Use Feature em uma mudança isolável depois de aprovar o piloto inicial. Na primeira delegação, escolha uma tarefa separável com critérios e escopo de escrita explícitos.
 4. Aceite a adoção quando um checkout limpo passar nos gates via CLI e CI, uma falha intencional no teste bloquear a validação, e o preview de atualização preservar as instruções próprias. Mantenha disponível o pin anterior para rollback.
 
 ## CRM CleanNet

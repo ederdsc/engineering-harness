@@ -36,8 +36,8 @@ _POINTER = """## Engineering Harness
 Antes da primeira edição de cada demanda de desenvolvimento, execute
 `harness session discover --provider <cliente>` com seu identificador
 (`codex`, `claude` ou `opencode`). Siga o campo `next` e leia o `guide`
-retornado sob demanda. Preserve a autoridade de Runs e Dispatches do Orca.
-Workers seguem o Dispatch existente e só operam no escopo delegado.
+retornado sob demanda. Use as capacidades nativas autorizadas. Workers
+seguem a atribuição recebida e só operam no escopo delegado.
 Consultas permanecem somente leitura. Se o Harness estiver indisponível ou
 incompatível, informe o bloqueio e preserve o pin e as configurações.
 """.encode()

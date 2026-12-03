@@ -8,8 +8,9 @@ A F3.6 usa Git, Python e o sistema de arquivos local. Os processos do Harness qu
 
 | Campo | Padrão | Escopo e unidade |
 | --- | --- | --- |
-| `max_project_workers` | `3` | Inteiro de 0 a 3 por repositório Git, somando os worktrees |
-| `max_host_workers` | `3` | Inteiro ≥ 0, configurável no arquivo global, somando todos os projetos |
+| `max_project_workers` | `4` | Inteiro a partir de 0 por repositório Git, somando os worktrees |
+| `max_project_worktrees` | `8` | Inteiro a partir de 0 para worktrees vinculadas ativas e criações pendentes do projeto |
+| `max_host_workers` | `4` | Inteiro ≥ 0, configurável no arquivo global, somando todos os projetos |
 | `max_concurrent_builds` | `1` | Inteiro ≥ 0, configurável no arquivo global, somando todos os projetos |
 | `max_attempts` | `1` | Inteiro ≥ 1, incluindo a primeira tentativa |
 | `worker_timeout_seconds` | `60` | Prazo de início do worker, em segundos |
@@ -38,3 +39,5 @@ A integração aplica `worker_timeout_seconds` ao início do worker e usa `max_a
 ## Vagas de build
 
 `with admission.build_slot() as fd:` reserva uma vaga sem esperar por outro build terminar. O executor aplica `build_timeout_seconds` ao comando. O descritor mantém o lock até o kernel fechar a última referência. Para um subprocesso que possa continuar após o encerramento do Harness, forneça `pass_fds=(fd,)` ao iniciá-lo. Mantenha a posse do descritor no processo que representa a execução do build. Os arquivos de lock permanecem no diretório de estado para reutilização entre processos.
+
+Acima de quatro workers, a admissão exige medições de memória disponível e disco com pelo menos 512 MiB de cada. Com menos de 1 GiB de memória e sem um limite de swap explícito, exige também 256 MiB de swap livre. Os mínimos e máximos configurados continuam valendo. A criação verifica o volume de destino quando a configuração do Orca o informa.

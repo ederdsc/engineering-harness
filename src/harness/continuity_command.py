@@ -22,7 +22,7 @@ from .config import CONFIG_NAME, Config, read_config
 from .event_producers import record_event
 from .events import read_events
 from .files import destination, existing
-from .local_state import edit_record, read_record
+from .local_state import edit_record
 from .metadata import label
 from .missions import selected_activity
 from .modes import Scope, checkpoint_decision, mode_view
@@ -30,7 +30,6 @@ from .project import HarnessError, common_dir
 from .quota import AGENTS, provider_limits, record_limit
 from .recovery import (
     acknowledge,
-    capture_orchestration,
     current_coordinator,
     diagnose,
     recovery_record,
@@ -51,16 +50,19 @@ def add_continuity_parsers(
         "--interval", type=int, choices=range(1, 301), metavar="SEGUNDOS"
     )
     status.add_argument("--notes", type=Path)
+    status.add_argument("--observe-orca", action="store_true")
     report = commands.add_parser("report", help="gera relatório ou notas Markdown")
     report.add_argument("--format", choices=("json", "markdown"), default="markdown")
     report.add_argument("--notes", type=Path)
-    recover = commands.add_parser("recover", help="reconcilia Git, checkpoints e Orca")
+    report.add_argument("--observe-orca", action="store_true")
+    recover = commands.add_parser("recover", help="reconcilia Git e checkpoints")
     mode = recover.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
     recover.add_argument("--expect-revision", type=int)
     recover.add_argument("--previous-owner")
     recover.add_argument("--json", action="store_true")
+    recover.add_argument("--observe-orca", action="store_true")
     quota = commands.add_parser(
         "provider-limit", help="registra ou lê o backoff do provedor"
     )
@@ -88,7 +90,8 @@ def add_continuity_parsers(
     save.add_argument("--blocker", action="append", default=[])
     save.add_argument("--requirement", action="append", default=[])
     save.add_argument("--decision", action="append", default=[])
-    save.add_argument("--run")
+    save.add_argument("--run", help="vincula explicitamente um Run da integração Orca")
+    save.add_argument("--observe-orca", action="store_true")
     save.add_argument("--expect-revision", type=int)
     export = actions.add_parser("export")
     export.add_argument("--output", type=Path)
@@ -97,7 +100,9 @@ def add_continuity_parsers(
     imported.add_argument("--expect-revision", type=int, default=0)
 
 
-def _snapshot(project: Path, config: Config, scope: Scope | None) -> dict[str, Any]:
+def _snapshot(
+    project: Path, config: Config, scope: Scope | None, *, observe_orca: bool = False
+) -> dict[str, Any]:
     from .dashboard import status_snapshot
 
     resolved, choices, activity = selected_activity(project, config, scope)
@@ -114,6 +119,7 @@ def _snapshot(project: Path, config: Config, scope: Scope | None) -> dict[str, A
         checkpoint=checkpoint,
         scope=resolved,
         select_run=not ambiguous,
+        observe_orca=observe_orca,
     )
     result["active_missions"] = [
         {
@@ -146,6 +152,17 @@ def _snapshot(project: Path, config: Config, scope: Scope | None) -> dict[str, A
     result["mission_tasks"] = (
         list(activity.get("tasks", {}).values()) if activity else []
     )
+    gates_workflow = result["workflow"]["facts"]
+    independent = bool(gates_workflow.get("independent_review"))
+    recorded_review = any(
+        row.get("independent_review")
+        for row in result["mission_tasks"]
+        if row.get("state") == "completed"
+    )
+    result["review"] = {
+        "independent_required": independent,
+        "evidence": "recorded" if recorded_review else None,
+    }
     result["progress"]["declared_tasks"] = dict(
         Counter(row["state"] for row in result["mission_tasks"])
     )
@@ -159,6 +176,9 @@ def _snapshot(project: Path, config: Config, scope: Scope | None) -> dict[str, A
             result["next_action"] = activity["next_action"]
             result["blockers"] = activity["blockers"]
             result["coordinator"] = activity["coordinator"]["name"]
+    result["intervention_required"] = bool(result["blockers"]) or any(
+        task.get("blockers") for task in result["mission_tasks"]
+    )
     result["provider_limits"] = provider_limits(project)
     return result
 
@@ -171,6 +191,7 @@ def _milestone(snapshot: dict[str, Any]) -> tuple[object, ...]:
         json.dumps(snapshot["active_missions"], sort_keys=True),
         json.dumps(snapshot["mission_activity"], sort_keys=True),
         json.dumps(snapshot["mission_tasks"], sort_keys=True),
+        json.dumps(snapshot.get("worktree_summary"), sort_keys=True),
         tuple(
             event.get("id")
             for event in snapshot["events"]
@@ -244,7 +265,12 @@ def watch_status(
         try:
             configured = existing(project, destination(CONFIG_NAME))
             if configured:
-                snapshot = _snapshot(project, read_config(project, pin), scope)
+                snapshot = _snapshot(
+                    project,
+                    read_config(project, pin),
+                    scope,
+                    observe_orca=args.observe_orca,
+                )
                 milestone = _milestone(snapshot)
                 if args.notes is not None and milestone != previous:
                     write_notes(project, snapshot, _notes_directory(args.notes, scope))
@@ -300,7 +326,7 @@ def run_continuity(
             args.notes is not None or args.interval is not None
         ):
             raise HarnessError("--notes e --interval exigem --watch em status.")
-        snapshot = _snapshot(project, config, scope)
+        snapshot = _snapshot(project, config, scope, observe_orca=args.observe_orca)
         if args.command == "status":
             if args.json:
                 output(snapshot)
@@ -318,7 +344,9 @@ def run_continuity(
                 raise HarnessError(
                     "--previous-owner e --expect-revision exigem --apply."
                 )
-            result = diagnose(project, config.project, scope)
+            result = diagnose(
+                project, config.project, scope, observe_orca=args.observe_orca
+            )
             if any(item["code"] == "corrupt_checkpoint" for item in result["blockers"]):
                 result["effective_workflow"] = {
                     "source": "unverified",
@@ -347,6 +375,7 @@ def run_continuity(
             args.expect_revision,
             args.previous_owner,
             scope=scope,
+            observe_orca=args.observe_orca,
         )
         result["effective_workflow"] = mode_view(
             project, config.project, config.mode, scope
@@ -432,40 +461,29 @@ def run_continuity(
             )
             status, source = "imported", "operator"
         else:
+            previous = (
+                read_checkpoint(common_dir(project), config.project, scope=scope) or {}
+            )
+            orchestration = previous.get("orchestration")
             run = args.run
-            if scope is not None and scope.kind == "mission":
-                previous = (
-                    read_checkpoint(common_dir(project), config.project, scope=scope)
-                    or {}
-                )
-                saved_runtime = previous.get("orchestration")
-                previous_run = (
-                    saved_runtime.get("run")
-                    if isinstance(saved_runtime, dict)
+            if args.observe_orca or run is not None:
+                from .orca_command import capture_orchestration
+
+                prior_run = (
+                    orchestration.get("run")
+                    if isinstance(orchestration, dict)
                     else None
                 )
-                if isinstance(previous_run, str):
-                    if run is not None and run != previous_run:
-                        raise HarnessError("A missão já está vinculada a outro Run.")
-                    run = previous_run
-            if scope and scope.kind == "run":
-                if run is not None and run != scope.name:
-                    raise HarnessError("O Run do Orca diverge do escopo do checkpoint.")
-                run = scope.name
-            if (
-                args.run is not None
-                or scope is None
-                or (scope.kind == "mission" and run is not None)
-            ):
-                orchestration = capture_orchestration(project, run, checkpoint=True)
-            elif run is not None:
-                registry = read_record(project, "orca.json") or {}
-                orchestration = (
-                    capture_orchestration(project, run, checkpoint=True)
-                    if run in registry.get("runs", {})
-                    else None
+                if scope is not None and scope.kind == "run":
+                    prior_run = scope.name
+                if run and prior_run and run != prior_run:
+                    raise HarnessError(
+                        "A missão já está vinculada a outro registro externo."
+                    )
+                orchestration = capture_orchestration(
+                    project, run or prior_run, checkpoint=True
                 )
-            else:
+            if not isinstance(orchestration, dict):
                 orchestration = None
             checkpoint = save_checkpoint(
                 project,

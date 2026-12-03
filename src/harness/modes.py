@@ -1,4 +1,4 @@
-"""Workflow decisions scoped to a mission or Orca Run."""
+"""Workflow decisions scoped to a mission or execution run."""
 
 from __future__ import annotations
 

@@ -242,7 +242,12 @@ class Orca:
         ]
 
     def current_run(self) -> str | None:
-        return string_field(self.call("orchestration", "run-current").get("runId"))
+        try:
+            return string_field(self.call("orchestration", "run-current").get("runId"))
+        except OrcaError as error:
+            if error.code == "no_active_sender_terminal":
+                return None
+            raise
 
     def tasks(self, run: str) -> list[dict[str, Any]]:
         return list_field(

@@ -350,11 +350,15 @@ def test_recover_blocks_unreachable_or_uncertain_authority(
         record["runs"] = {"run_fixture": {"created_at": "2026-01-01T00:00:00+00:00"}}
     saved = save(harness_bin, configured, "--run", "run_fixture")
     assert saved["orchestration"]["refresh"] == "unavailable"
-    assert "runtime_unavailable" in {
+    assert "external_reconciliation_required" in {
         row["code"] for row in diagnose(configured, "project")["blockers"]
     }
+    assert "runtime_unavailable" in {
+        row["code"]
+        for row in diagnose(configured, "project", observe_orca=True)["blockers"]
+    }
     monkeypatch.setattr(
-        "harness.recovery.capture_orchestration",
+        "harness.orca_command.capture_orchestration",
         lambda *_: {
             "run": "run_fixture",
             "refresh": "live",
@@ -367,7 +371,7 @@ def test_recover_blocks_unreachable_or_uncertain_authority(
             "operations": [{"operation": "new-operation", "status": "unknown"}],
         },
     )
-    plan = diagnose(configured, "project")
+    plan = diagnose(configured, "project", observe_orca=True)
     assert not plan["resume_allowed"]
     assert {row["code"] for row in plan["blockers"]} >= {
         "worker_present",

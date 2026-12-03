@@ -9,6 +9,7 @@ import yaml
 
 from harness.local_state import edit_record
 from harness.orca import Orca, OrcaError
+from harness.orca_command import legacy_authority
 from harness.session import authority
 
 
@@ -337,7 +338,8 @@ def test_native_worker_is_found_without_a_coordinator_binding(context, monkeypat
     monkeypatch.setattr(
         Orca, "worker", lambda _, dispatch: {**brief, "runId": "run_native"}
     )
-    assert authority(project) == {
+    assert authority(project)["role"] == "coordinator"
+    assert legacy_authority(project, live=True) == {
         "role": "worker",
         "source": "runtime",
         "dispatch": "ctx_native",
@@ -350,7 +352,8 @@ def test_native_worker_is_found_without_a_coordinator_binding(context, monkeypat
         raise OrcaError("cli_timeout")
 
     monkeypatch.setattr(Orca, "worker", unavailable)
-    assert authority(project)["role"] == "unverified_worker"
+    rejected = legacy_authority(project, live=True)
+    assert rejected is not None and rejected["role"] == "unverified_worker"
 
 
 def test_watch_follows_real_declared_activity_and_rejects_ambiguous_scope(context):

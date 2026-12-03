@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -210,6 +211,8 @@ def edit_task(
     blockers: list[str] | None = None,
     strategy: str | None = None,
     runtime_id: str | None = None,
+    reviewer: str | None = None,
+    review_evidence: str | None = None,
 ) -> dict[str, Any]:
     Scope("mission", task_id)
     with edit_record(project, STORE) as record:
@@ -279,6 +282,22 @@ def edit_task(
             task["strategy"] = strategy
         if runtime_id:
             task["runtime_task_id"] = Scope("run", runtime_id).name
+        if reviewer is not None or review_evidence is not None:
+            from .validation import identity
+
+            reviewer = label(reviewer, "revisor independente", limit=160)
+            review_evidence = label(review_evidence, "evidência de revisão")
+            if not _separate_reviewer(reviewer, row, task):
+                raise HarnessError("A revisão independente exige um revisor distinto.")
+            revision = identity(project, config)
+            if revision is None or revision.commit is None:
+                raise HarnessError("A revisão exige um estado Git verificável.")
+            task["independent_review"] = {
+                "reviewer": reviewer,
+                "evidence": review_evidence,
+                "identity": asdict(revision),
+                "source": "declared",
+            }
         if task["state"] == "completed":
             if not task["criteria"] or not task["evidence"] or task["blockers"]:
                 raise HarnessError(
@@ -288,7 +307,7 @@ def edit_task(
                 raise HarnessError(
                     "Conclua as dependências antes de encerrar a tarefa."
                 )
-            _require_external_review(project, config, scope, task)
+            _require_external_review(project, config, scope, row, task)
         if task["state"] == "blocked" and not task["blockers"]:
             raise HarnessError("Registre o motivo do bloqueio.")
         row["updated_at"] = task["updated_at"] = _stamp()
@@ -297,13 +316,51 @@ def edit_task(
         return task
 
 
+def _separate_reviewer(
+    reviewer: str, mission: dict[str, Any], task: dict[str, Any]
+) -> bool:
+    return reviewer.strip().casefold() not in {
+        str(candidate).strip().casefold()
+        for candidate in (
+            mission["coordinator"]["id"],
+            mission["coordinator"]["name"],
+            task["owner"],
+        )
+    }
+
+
+def _current_review(
+    project: Path, config: Config, mission: dict[str, Any], task: dict[str, Any]
+) -> bool:
+    from .validation import identity
+
+    review = task.get("independent_review")
+    if not isinstance(review, dict) or not _separate_reviewer(
+        review["reviewer"], mission, task
+    ):
+        return False
+    revision = identity(project, config)
+    return revision is not None and review["identity"] == asdict(revision)
+
+
 def _require_external_review(
-    project: Path, config: Config, scope: Scope, task: dict[str, Any]
+    project: Path,
+    config: Config,
+    scope: Scope,
+    mission: dict[str, Any],
+    task: dict[str, Any],
 ) -> None:
+    if not task["runtime_task_id"]:
+        if task["strategy"] == "external" and not _current_review(
+            project, config, mission, task
+        ):
+            raise HarnessError(
+                "Registre uma revisão independente com evidência no estado atual."
+            )
+        return
+
     from .orchestration import ORCA_RECORD, verified_task_delivery, workers_in
 
-    if task["strategy"] != "external" and not task["runtime_task_id"]:
-        return
     run: str | None
     if scope.kind == "run":
         run = scope.name
@@ -361,7 +418,17 @@ def finish_mission(project: Path, config: Config, scope: Scope) -> dict[str, Any
             )
         for task in row["tasks"].values():
             if task["state"] == "completed":
-                _require_external_review(project, config, scope, task)
+                _require_external_review(project, config, scope, row, task)
+        if mode_view(project, config.project, config.mode, scope)["facts"].get(
+            "independent_review"
+        ) and not any(
+            _current_review(project, config, row, task)
+            for task in row["tasks"].values()
+            if task["state"] == "completed"
+        ):
+            raise HarnessError(
+                "A missão exige revisão independente no estado atual. Registre o bloqueio se não houver revisor."
+            )
         row.update(
             status="completed",
             current_activity=None,
@@ -395,13 +462,13 @@ def active_missions(project: Path, config: Config) -> list[dict[str, Any]]:
         for row in rows.values()
         if row.get("project") == config.project and row.get("status") == "active"
     ]
-    if not active:
-        for saved in discover_checkpoints(common_dir(project), config.project):
-            entry = _legacy_activity(saved, config.mode)
-            scope = _scope(entry)
-            if scope and scope.key in rows:
-                continue
-            active.append(entry)
+    has_active_mission = bool(active)
+    for saved in discover_checkpoints(common_dir(project), config.project):
+        entry = _legacy_activity(saved, config.mode)
+        scope = _scope(entry)
+        if (scope and scope.key in rows) or (not scope and has_active_mission):
+            continue
+        active.append(entry)
     for row in active:
         scope_arg = _scope(row)
         row["mode"] = mode_view(project, config.project, config.mode, scope_arg)[
@@ -472,7 +539,11 @@ def add_mission_parser(
         action.add_argument("--stage")
         action.add_argument("--owner")
         action.add_argument("--strategy", choices=STRATEGIES)
-        action.add_argument("--runtime-task")
+        action.add_argument(
+            "--runtime-task", help="vínculo com recibo de execução do Orca"
+        )
+        action.add_argument("--reviewer")
+        action.add_argument("--review-evidence")
         for field in ("dependency", "criterion", "evidence", "blocker"):
             action.add_argument("--" + field, action="append")
         action.add_argument("--clear-blockers", action="store_true")
@@ -523,4 +594,6 @@ def run_mission(
         evidence=args.evidence,
         blockers=blockers,
         runtime_id=args.runtime_task,
+        reviewer=args.reviewer,
+        review_evidence=args.review_evidence,
     )

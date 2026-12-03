@@ -84,3 +84,18 @@
 - **Entrega 0.3.1.** Em `b016100`, os 258 testes e os gates obrigatórios passaram novamente em Python 3.11.16 e 3.13.5. A instalação, a atualização da 0.3.0 e o rollback foram repetidos com o wheel local. Dois builds produziram SHA-256 `6a3822782794bb3e96ebe1fe1bababc32e6f207552ecfdab57cc8768fb27d549`. O wheel, os recibos e as capturas estão em `dist/v0.3.1`.
 
 [Critérios 0.3.1](ACCEPTANCE.md#031--operação-sem-inicialização-recorrente) · [Migração](docs/releases.md#migração-de-030-para-031) · [Protocolo de piloto](docs/missions.md#piloto-no-orca)
+
+## Governança de worktrees no Orca
+
+- A política padrão admite quatro workers e oito worktrees vinculadas ativas. O cadastro Git original, o Git common directory, a linhagem, o host e o runtime fazem parte da verificação e dos recibos. O arquivamento é explícito e preserva o checkout e a referência Git.
+- O piloto no Orca Serve 1.4.278 recusou a criação no volume abaixo da política de 10 GiB livres. O ambiente descartável foi refeito em um volume com capacidade suficiente usando o destino documentado no cadastro do piloto. Os limites vigentes do host foram preservados.
+- Um coordenador em worktree vinculada recrutou dois workers com áreas disjuntas. As duas worktrees compartilharam o repoId e o Git common directory e apontaram para o mesmo pai. Os commits foram revisados e integrados, ambos os processos foram liberados e os checkouts foram arquivados no Harness com a referência `refs/heads/coord-pilot`. O observador separado mostrou duas tarefas concluídas e duas worktrees arquivadas.
+- As evidências e o bundle Git verificado ficam em `dist/worktree-governance`. [Operação](docs/orca.md#governança-de-worktrees) · [Critérios](ACCEPTANCE.md#governança-de-worktrees-no-orca)
+
+## Independência do ambiente de execução
+
+- Auditoria das dependências, das instruções e dos efeitos dos pilotos registrada antes da implementação. [Matriz e comparação](docs/platform-independence.md)
+- Descoberta, missões, painel, notas, checkpoints e recuperação usam o estado lógico e Git por padrão. A consulta externa histórica exige opção explícita. Comandos, gates, recibos e arquivos de projeto existentes são preservados.
+- Planejamento por capacidades, routing e backoff estão disponíveis sem lançar agentes. Revisão exigida bloqueia o aceite na ausência de revisor distinto e de evidência vinculada à árvore atual. O executor nativo continua responsável por recursos e sessões.
+- A verificação direcionada aprovou 43 testes. A regressão por versão usa ambientes locais isolados. Os resultados ficam em `dist/platform-independence`. O teste complementar de plataforma é opt-in e somente leitura.
+- Nenhum cadastro, sessão, worktree ou configuração global externa foi alterado nesta etapa. Para atualizar projetos, confirme o pin, use o dry-run do bootstrap se quiser renovar o ponteiro e reconcilie vínculos históricos pelo mecanismo autorizado. [Migração](docs/platform-independence.md#atualização-de-projetos)

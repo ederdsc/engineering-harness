@@ -549,6 +549,33 @@ def _operational(snapshot: _Snapshot) -> tuple[_Block, ...]:
             f"Missão  {title}" if title else "Sem missão registrada", "header"
         )
     blocks = [header, _Block(1, heading, missions, minimum=min(len(missions), 2))]
+    worktrees = _mapping(snapshot.get("worktree_summary"))
+    if worktrees.get("worktrees_active") or worktrees.get("worktrees_archived"):
+        blocks.append(
+            _Block(
+                8,
+                _Line(
+                    f"Worktrees  {worktrees.get('worktrees_active', 0)} ativas · "
+                    f"{worktrees.get('worktrees_archived', 0)} arquivadas",
+                    "muted",
+                ),
+            )
+        )
+    if ambiguous and any(
+        worktrees.get(key)
+        for key in ("workers_running", "workers_blocked", "workers_completed")
+    ):
+        blocks.append(
+            _Block(
+                8,
+                _Line(
+                    f"Especialistas  {worktrees.get('workers_running', 0)} em execução · "
+                    f"{worktrees.get('workers_blocked', 0)} bloqueados · "
+                    f"{worktrees.get('workers_completed', 0)} concluídos",
+                    "muted",
+                ),
+            )
+        )
     if selected:
         action = _short_text(
             activity.get("current_activity") or activity.get("activity")
@@ -587,13 +614,23 @@ def _operational(snapshot: _Snapshot) -> tuple[_Block, ...]:
         blocks.append(_Block(4, summary, tasks, minimum=bool(tasks)))
         workers = _workers(snapshot)
         if workers:
+            running = worktrees.get("workers_running", 0)
+            blocked = worktrees.get("workers_blocked", 0)
+            completed = worktrees.get("workers_completed", 0)
+            worker_heading = (
+                f"Especialistas  {running} em execução · {blocked} bloqueados · {completed} concluídos"
+                if worktrees
+                else "Especialistas"
+            )
             blocks.append(
-                _Block(8, _Line("Especialistas", "header"), workers, minimum=1)
+                _Block(8, _Line(worker_heading, "header"), workers, minimum=1)
             )
         else:
             orca = _mapping(snapshot.get("orchestration"))
             if orca.get("run") and orca.get("status") != "live":
-                blocks.append(_Block(8, _Line("Orca sem confirmação", "muted")))
+                blocks.append(
+                    _Block(8, _Line("Execução externa sem confirmação", "muted"))
+                )
     gate_heading, gates = _gate_blocks(snapshot)
     blocks.append(_Block(7, gate_heading, gates))
     events = _recent_events(snapshot, selected=selected)
@@ -616,6 +653,9 @@ def _operational(snapshot: _Snapshot) -> tuple[_Block, ...]:
         if selected
         else ()
     )
+    review = _mapping(snapshot.get("review"))
+    if selected and review.get("independent_required") and not review.get("evidence"):
+        blocks.append(_Block(5, _Line("Revisão independente pendente", "attention")))
     alerts = _resource_alerts(snapshot)
     if blockers or alerts:
         blocks.append(
@@ -632,7 +672,9 @@ def _operational(snapshot: _Snapshot) -> tuple[_Block, ...]:
             )
         )
     next_action = _short_text(
-        activity.get("next_action") or snapshot.get("next_action")
+        activity.get("next_action")
+        or snapshot.get("next_action")
+        or worktrees.get("next_action")
     )
     if next_action and selected:
         blocks.append(_Block(2, _Line("Próxima  " + next_action, "header")))

@@ -1,3 +1,4 @@
+import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,11 @@ class Native(Orca):
     def worktree(self, selector: str) -> dict[str, Any]:
         path = self.project if selector == f"path:{self.project}" else self.path
         return {
+            "id": f"repo::{path}",
+            "hostId": "local",
+            "parentWorktreeId": f"repo::{self.project}"
+            if path != self.project
+            else None,
             "repoId": "repo",
             "path": str(path),
             "isMainWorktree": path == self.project,
@@ -86,6 +92,18 @@ class Native(Orca):
     def call(
         self, *args: str, mutation: bool = False, timeout: float | None = None
     ) -> dict[str, Any]:
+        if args[:2] == ("repo", "show"):
+            return {"repo": {"id": "repo", "path": str(self.project), "kind": "git"}}
+        if args[:2] == ("project", "setups"):
+            return {"setups": []}
+        if args[:2] == ("terminal", "show"):
+            return {
+                "terminal": {
+                    "handle": os.environ.get("ORCA_TERMINAL_HANDLE"),
+                    "worktreeId": f"repo::{self.project}",
+                    "executionHostId": "local",
+                }
+            }
         self.native_calls.append(args)
         assert args[1] == "worker-release" and mutation
         self.rows[0].update(terminalState="released", liveness="exited")
@@ -273,7 +291,7 @@ def test_idleness_requires_native_evidence() -> None:
 def test_release_cli_requires_current_worker_receipt(setup, monkeypatch) -> None:
     service, native, _ = setup
     config = Config("project", "0.3.0", "custom", "quick", {})
-    monkeypatch.setattr("harness.orca_command.Orca", lambda *_: native)
+    monkeypatch.setattr("harness.orca.Orca", lambda *_: native)
     monkeypatch.setattr("harness.orca_command.read_config", lambda *_: config)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(native.path.parent / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(native.path.parent / "state"))

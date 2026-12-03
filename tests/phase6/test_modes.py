@@ -277,4 +277,17 @@ def test_mission_checkpoint_keeps_registered_run(demo):
     diagnostic = read(
         demo, "--mission-id", "review", "recover", "--dry-run", "--json", code=1
     )
-    assert "runtime_unavailable" in {row["code"] for row in diagnostic["blockers"]}
+    assert "external_reconciliation_required" in {
+        row["code"] for row in diagnostic["blockers"]
+    }
+    explicit = read(
+        demo,
+        "--mission-id",
+        "review",
+        "recover",
+        "--dry-run",
+        "--observe-orca",
+        "--json",
+        code=1,
+    )
+    assert "runtime_unavailable" in {row["code"] for row in explicit["blockers"]}

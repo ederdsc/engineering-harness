@@ -65,3 +65,18 @@ Adotar um Goal por fase ou por conjunto coerente de tarefas com o mesmo marco. I
 4. **O4 · Skills.** Indexar as três origens, revisar pacotes por hash, fixar revisões Git e limitar recomendações ao contexto autorizado. Ligar a seleção ao início da missão e registrar apenas o uso declarado.
 5. **O5 · Regressão e migração.** Validar Python 3.11 e 3.13 pelo entrypoint comum, confirmar instalação do wheel, migrar e reverter a 0.3.0 em checkout descartável e verificar a leitura das instruções pelos clientes disponíveis.
 6. **O6 · Piloto vivo.** Com autorização de cota, executar demandas comuns em projeto descartável do Orca, uma resolvida diretamente e outra com worker, observadas de um segundo terminal. Depende de O1–O5. [Protocolo](docs/missions.md#piloto-no-orca)
+
+## Governança de worktrees
+
+1. Validar a identidade canônica e conservar a linhagem do workspace coordenador em criação direta, lançamento e reaproveitamento.
+2. Aplicar limites de workers e worktrees, consolidar indicadores de status e disponibilizar auditoria e arquivamento explícito.
+3. Verificar a proteção de recursos, a hierarquia de dois workers no Orca Serve e a preservação dos commits após a liberação. [Critérios](ACCEPTANCE.md#governança-de-worktrees-no-orca)
+
+## Independência do ambiente de execução
+
+- Auditar usos específicos e registrar a estratégia de atualização e compatibilidade.
+- Separar descoberta, painel e recuperação lógica das consultas opcionais.
+- Expor planejamento por capacidades, política de routing e aceite de revisão independente com evidência verificável.
+- Atualizar o guia portátil, testar degradação e compatibilidade e executar a validação completa.
+
+[Aceite](ACCEPTANCE.md#independência-de-plataforma) · [Auditoria e atualização](docs/platform-independence.md)

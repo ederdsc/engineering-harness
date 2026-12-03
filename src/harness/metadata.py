@@ -25,3 +25,7 @@ def label(value: object, field: str, *, limit: int = 2048) -> str:
             f"{field} parece conter credenciais. Registre somente referências."
         )
     return value
+
+
+def string_field(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from harness import adoption
+from harness import adoption, orca
 from harness.orca import CONTRACT, MODEL_SELECTION, Runtime
 from harness.project import HarnessError, git
 from harness.routing import CatalogUnavailable, Model
@@ -100,7 +100,8 @@ def test_guided_init_reuses_project_documents_and_is_idempotent(
     assert (git_project / ".gitignore").read_text() == "/.harness/generated/\n"
     for client in (".agents", ".claude"):
         skill = git_project / client / "skills/engineering-harness/SKILL.md"
-        assert "harness mode show --mission" in skill.read_text()
+        assert "harness --mission-id ID workflow" in skill.read_text()
+        assert "harness orca" not in skill.read_text()
     assert yaml.safe_load((git_project / ".harness/routing.yaml").read_text()) == {
         "schema": 1,
         "default_agent": "codex",
@@ -303,7 +304,7 @@ def test_catalog_is_read_only_and_fails_closed_for_unknown_explicit_model(
         assert project == git_project and agent == "codex"
         return [Model("authorized-model", frozenset({"low"}))]
 
-    monkeypatch.setattr(adoption, "Orca", LocalOrca)
+    monkeypatch.setattr(orca, "Orca", LocalOrca)
     monkeypatch.setattr(adoption, "provider_catalog", catalogue)
     choices = ("--verify-orca", "--routing-agent", "codex", "--routing-role", "backend")
     missing = run_adoption(git_project, *choices, "--routing-model", "missing")

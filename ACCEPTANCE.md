@@ -154,3 +154,20 @@ Execute o gate completo em Python 3.11 e 3.13. No host dos clientes disponíveis
 | O7 | O catálogo descobre skill nativa de cliente sem copiá-la. Importação por diretório ou Git preserva scripts, referências e assets. Casos de colisão, caminho inválido, symlink, atualização e mudança de hash são verificáveis. A revisão e ativação são explícitas. A seleção respeita stack, atividade, risco, provedor e política do projeto. |
 | O8 | Wheels 0.3.0 e 0.3.1 coexistem. Preview, atualização, leitura de checkpoints anteriores e rollback são exercitados. O arquivo de instruções customizado e o checkpoint original preservam os dados. |
 | O9 | Em projeto autorizado e isolado no Orca real, um prompt comum aciona descoberta, missão, tarefas, workflow, validações e atualização do painel em outro terminal. Uma segunda demanda demonstra o ciclo de worker e o recibo de liberação. Os registros distinguem clientes reais com transporte de fixture de turnos com modelos reais. |
+
+## Governança de worktrees no Orca
+
+- Cadastros e recibos confirmam Git common directory, repoId, host e pai do workspace. Testes rejeitam divergência de terminal, host, pai e repositório.
+- A criação direta preserva nomes visuais e técnicos separados. Um worker com escrita recebe uma worktree filha. Uma atividade de leitura pode compartilhar o checkout limpo do coordenador.
+- A admissão contabiliza worktrees vinculadas, operações pendentes e workers concorrentes. Auditoria e previsão de arquivamento são somente leitura. Arquivamento explícito mantém o checkout e exige uma referência Git válida.
+- No piloto real, o checkout principal, o workspace coordenador e dois workers compartilham o Git common directory e o mesmo repoId. Os workers aparecem como filhos do coordenador e são liberados após a validação.
+
+## Independência de plataforma
+
+- P1. `session discover/start`, status, relatório, checkpoint e recuperação funcionam com Git e configuração local. Um identificador legado de terminal não inicia consultas nativas.
+- P2. Uma única sessão alterna Quick, Feature e Engineering por demanda. O plano usa capacidades observadas, fallback sequencial e bloqueio para revisão obrigatória indisponível. Escrita paralela exige isolamento e capacidade observada.
+- P3. Revisão independente exige evidência relacionada à árvore atual e identidade distinta. Gates ausentes, falhos ou desatualizados continuam impedindo aceite. O painel não conta atividade externa histórica como execução atual.
+- P4. Routing respeita disponibilidade, catálogos, alternativas, quota e autorização. A retomada preserva contexto e exige revisão Git e handoff explícito quando a autoridade muda.
+- P5. Checkpoints antigos e comandos de integração seletiva permanecem operáveis. O teste opcional de plataforma é somente leitura. Nenhum teste padrão depende do executor do usuário.
+
+Validação: `uv run --locked pytest -q tests/phase8` e `harness check all --json`. A suíte principal usa fixtures locais e exclui o marcador opt-in `orca_live`.

@@ -100,7 +100,8 @@ def test_policy_layers_use_worktree_root_and_preserve_host_limits(
 @pytest.mark.parametrize(
     "contents",
     [
-        "max_project_workers: 4\n",
+        "max_project_workers: -1\n",
+        "max_project_worktrees: -1\n",
         "max_project_workers: true\n",
         "max_host_workers: 99\n",
         "max_concurrent_builds: 99\n",
@@ -224,13 +225,13 @@ def test_project_race_across_worktrees(git_project: Path) -> None:
     alias = git_project.parent / "alias"
     alias.symlink_to(git_project, target_is_directory=True)
     results = admission_race([git_project, linked, alias, linked, git_project, alias])
-    assert results.count("reserved") == 3
+    assert results.count("reserved") == 4
     assert all("projeto" in message for message in results if message != "reserved")
     original = Admission(git_project, load_policy(git_project))
     alternative = Admission(linked, load_policy(linked))
     assert original.project_key == alternative.project_key == str(git_project / ".git")
     assert original.active_workers() == alternative.active_workers()
-    assert len(alternative.active_workers()) == 3
+    assert len(alternative.active_workers()) == 4
 
 
 def test_host_race_and_scoped_settlement(git_project: Path, tmp_path: Path) -> None:

@@ -1,6 +1,6 @@
 # Status, relatórios e notas
 
-Abra o painel em um segundo terminal do projeto no Orca.
+Abra o painel em um terminal do projeto.
 
 ```sh
 harness status --watch --interval 10 --notes .harness/generated
@@ -20,13 +20,13 @@ Use `harness status --verbose` para uma leitura detalhada e `harness report --fo
 ## Dados e origem
 
 - **Checkpoint** inclui a revisão, o resumo Git salvo, evidências e a próxima ação. Checkpoints do MVP são aceitos. Requisitos, decisões, referências de orquestração, worktrees e gates salvos aparecem quando registrados.
-- **Tarefas** registradas pelo coordenador aparecem mesmo em missões sem workers. Uma tarefa ligada explicitamente a uma tarefa Orca pode usar o estado observado no runtime. A contagem considera somente conclusões registradas ou revisadas. Atividade ausente, liveness indefinida e descanso de um worker não promovem tarefas a concluídas.
-- **Orquestração** inclui detalhes do Run, Dispatches, tarefas e operações na projeção técnica. A consulta ao Orca local verifica o worktree e atribui os workers ao repositório por referências Git. Um Run registrado pelo Harness pode ser consultado mesmo quando pertence a outro coordenador. Um Run sem registro local precisa estar vinculado à sessão e apresentar um worker associado ao projeto. Se a consulta falhar ou o escopo ficar indefinido, a saída indica a razão e mostra as referências locais e do checkpoint que estiverem disponíveis.
+- **Tarefas** registradas pelo coordenador aparecem mesmo em missões sem workers. Com observação externa habilitada explicitamente, uma tarefa vinculada pode usar evidência observada no executor. A contagem considera somente conclusões registradas ou revisadas. Atividade ausente, liveness indefinida e descanso de um worker não promovem tarefas a concluídas.
+- **Execução externa** apresenta somente referências históricas por padrão. A consulta ao vivo da integração Orca é explícita via `--observe-orca`. O dashboard marca resultados sem observação como históricos e mantém separado o progresso declarado pelas tarefas. [Compatibilidade Orca](orca.md)
 - **Git** mostra os worktrees registrados no repositório, seus branches, commits, condição de acesso e alterações reportadas por `git status --porcelain=v1`. Worktrees inacessíveis têm estado de alterações indisponível.
 - **Gates e eventos** mostram o estado de cada gate no worktree consultado. `current` confirma o recibo para a revisão, configuração e árvore atuais. `stale` indica divergência e preserva `last_status`. `unverified` indica evidência incompleta, incluindo resultados legados e alterações detectadas durante a execução. Os gates copiados no checkpoint são históricos. O painel compacto prioriza até cinco eventos relevantes, com horário UTC. Validações sem escopo explícito aparecem como eventos do projeto.
 - **Admissão e recursos** aparecem no painel compacto quando a leitura disponível atinge um alerta de política. A projeção técnica inclui disco, memória, swap, carga, política e reservas locais. As durações são dadas em segundos quando há horários ou medições disponíveis. O PID de uma reserva identifica o processo que a registrou. A contabilidade de admissão abrange os recursos gerenciados pelo Harness.
 
-Campos de texto do checkpoint, como missão e evidências, são exibidos como metadados. Use referências aos artefatos no lugar de reproduzir logs. A projeção seleciona campos conhecidos e dispensa a leitura de transcrições, histórico de terminal ou conversas do Orca.
+Campos de texto do checkpoint, como missão e evidências, são exibidos como metadados. Use referências aos artefatos no lugar de reproduzir logs. A projeção seleciona campos conhecidos e dispensa a leitura de transcrições, histórico de terminal ou conversas do ambiente.
 
 O recibo cobre o conteúdo visível no Git, inclusive arquivos novos e alterações no índice. Gates que leem insumos externos devem usar uma revisão ou lockfile versionado para registrar essa entrada. Submódulos, links externos e inventários acima do limite da captura podem deixar a validade indeterminada.
 

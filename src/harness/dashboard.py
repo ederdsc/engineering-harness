@@ -20,20 +20,13 @@ from .admission import Admission, load_policy, resource_snapshot
 from .config import Config
 from .files import create_file, destination, directory_fd, existing, read_file
 from .git_state import worktree_inventory
-from .local_state import read_record
-from .metadata import SENSITIVE_TEXT
+from .metadata import SENSITIVE_TEXT, string_field
 from .modes import Scope, mode_view
-from .orca import SAFE_CODE, Orca, OrcaError, string_field
-from .orchestration import (
-    ORCA_RECORD,
-    Orchestration,
-    task_review_states,
-    worker_provenance,
-)
 from .project import HarnessError, common_dir, project_root
 from .update import replace_file_verified
 from .validation import recent_receipts
 
+REFERENCE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\Z")
 RECENT_EVENTS = 50
 NOTE_MARKER = b"<!-- engineering-harness:generated:v1:"
 GATE_FIELDS = "gate status required duration_seconds exit_code reason evidence"
@@ -47,7 +40,7 @@ WORKER_FIELDS = (
 OPERATION_FIELDS = (
     "operation run task task_key dispatch status reason request_id workspace terminal "
     "base_commit integration_ref runtime_state started_at attempted_at released_at "
-    "release_reason release_request_id process_id write review_status release_origin"
+    "release_reason release_request_id process_id write review_status release_origin launch_provenance"
 )
 
 
@@ -140,7 +133,7 @@ def _run_id(value: object) -> str | None:
     candidate = _mapping(value).get("id") if isinstance(value, dict) else value
     return (
         candidate
-        if isinstance(candidate, str) and SAFE_CODE.fullmatch(candidate)
+        if isinstance(candidate, str) and REFERENCE.fullmatch(candidate)
         else None
     )
 
@@ -225,156 +218,6 @@ def _git_worktrees(project: Path) -> list[dict[str, Any]]:
     return worktrees
 
 
-def _project_workspace(value: object, workspaces: set[str]) -> bool:
-    if isinstance(value, dict):
-        value = value.get("worktreeId") or value.get("id") or value.get("path")
-    return isinstance(value, str) and value in workspaces
-
-
-def _live_orchestration(
-    project: Path,
-    worktrees: list[dict[str, Any]],
-    record: dict[str, Any],
-    fallback: dict[str, Any],
-    now: datetime,
-    *,
-    scoped: bool = False,
-) -> None:
-    orca = Orca(project)
-    orca.probe().require()
-    current = _run_id(orca.current_run())
-    registered = _mapping(record.get("runs"))
-    candidate = fallback["run"]
-    if scoped:
-        run = candidate if candidate in registered else None
-    else:
-        run = current if current in registered else None
-        if run is None:
-            run = candidate if candidate in registered else current
-    if run is None:
-        if candidate:
-            fallback.update(status="unverified", reason="run_scope_unverified")
-        else:
-            fallback.update(status="no_project_run", reason=None)
-        return
-
-    tree = Orchestration(project, orca).project_worktree()
-    repo = tree.get("repoId")
-    if not isinstance(repo, str) or not SAFE_CODE.fullmatch(repo):
-        raise OrcaError("unexpected_response_repo")
-    paths = {row["path"] for row in worktrees if row["changes"] is not None}
-    workspaces = paths | {f"{repo}::{path}" for path in paths}
-    operations = [
-        _operation_metadata(row, now)
-        for row in _rows(record.get("operations"))
-        if row.get("run") == run
-    ]
-    operation_by_dispatch = {
-        dispatch: row
-        for row in operations
-        if (dispatch := string_field(row.get("dispatch")))
-    }
-
-    workers = []
-    foreign_tasks = set()
-    for worker in orca.workers(run):
-        dispatch = string_field(worker.get("dispatchId"))
-        workspace = worker.get("workspace")
-        if worker.get("runId") not in (None, run) or not (
-            _project_workspace(workspace, workspaces)
-            or (
-                workspace is None
-                and (run in registered or dispatch in operation_by_dispatch)
-            )
-        ):
-            task_id = string_field(worker.get("taskId"))
-            if task_id:
-                foreign_tasks.add(task_id)
-            continue
-        row = _worker_metadata(worker)
-        row["status"] = Orchestration.worker_summary(worker)["status"]
-        row.update(
-            worker_provenance(
-                worker,
-                run,
-                operation_by_dispatch.get(dispatch or ""),
-                managed_run=run in registered,
-            )
-        )
-        if row.get("model"):
-            row["model_source"] = "orca"
-        else:
-            operation = operation_by_dispatch.get(dispatch or "", {})
-            effective = _mapping(operation.get("effective"))
-            if effective.get("model"):
-                row.update(
-                    _pick(effective, "agent model"), model_source="launch_receipt"
-                )
-        activity = row.get("lastActivityAt") or row.get("updatedAt")
-        row["seconds_since_last_observation"] = _duration(activity, now)
-        end = _timestamp(row.get("completedAt"))
-        if end is None and row["status"] in (
-            "pending",
-            "assigned",
-            "running",
-            "waiting",
-            "blocked",
-        ):
-            end = now
-        row["duration_seconds"] = _duration(
-            row.get("startedAt") or row.get("createdAt"), end
-        )
-        workers.append(row)
-    dispatched_tasks = {
-        task_id
-        for row in workers + operations
-        if (task_id := string_field(row.get("taskId") or row.get("task")))
-    }
-    if run not in registered and not workers:
-        fallback.update(status="unverified", reason="run_scope_unverified")
-        return
-
-    tasks = []
-    task_reviews = task_review_states(workers)
-    for task in orca.tasks(run):
-        if task.get("runId") not in (None, run):
-            continue
-        task_id = string_field(task.get("id"))
-        workspace = task.get("workspace")
-        if workspace is not None:
-            scoped = _project_workspace(workspace, workspaces)
-        else:
-            scoped = task_id in dispatched_tasks or (
-                run in registered
-                and task_id not in foreign_tasks
-                and not task.get("dispatchId")
-            )
-        if task_id is not None and scoped:
-            row = _pick(task, TASK_FIELDS)
-            row["acceptance"] = task_reviews.get(task_id, "unverified")
-            tasks.append(row)
-    run_metadata = _run_metadata(_mapping(registered.get(run)))
-    try:
-        reply = orca.call("orchestration", "run-show", "--id", run, "--full")
-        details = _mapping(reply.get("run")) or reply
-        if details.get("id", details.get("runId")) == run:
-            run_metadata.update(_run_metadata(details))
-    except OrcaError:
-        # Older runtimes may still expose the tasks and workers of this Run.
-        pass
-    fallback.update(
-        status="live",
-        reason=None,
-        source="orca",
-        run=run,
-        run_metadata=run_metadata,
-        coordinator_bound=run == current,
-        tasks=tasks,
-        workers=workers,
-        operations=operations,
-    )
-
-
 def _orchestration(
     project: Path,
     worktrees: list[dict[str, Any]],
@@ -383,6 +226,7 @@ def _orchestration(
     scope: Scope | None = None,
     *,
     select_run: bool = True,
+    observe_orca: bool = False,
 ) -> dict[str, Any]:
     result = {
         "status": "unavailable",
@@ -399,41 +243,12 @@ def _orchestration(
     if not select_run:
         result.update(status="selection_required", reason="multiple_missions")
         return result
-    if scope:
-        if scope.kind == "run":
-            result["run"] = scope.name
-        elif result["run"] is None:
-            result.update(status="no_project_run")
-            return result
-    try:
-        record = read_record(project, ORCA_RECORD) or {}
-    except (HarnessError, OSError):
-        result["reason"] = "local_orchestration_unavailable"
+    if not observe_orca:
+        result.update(status="historical" if saved else "not_observed")
         return result
-    runs = _mapping(record.get("runs"))
-    # Prefer the checkpoint reference. Without one, use the latest local registration.
-    run = result["run"]
-    if run is None and runs:
-        run = max(runs, key=lambda key: str(_mapping(runs[key]).get("created_at", "")))
-        result.update(
-            run=run, run_metadata=_run_metadata(_mapping(runs[run])), source="local"
-        )
-    if run in runs:
-        operations = [
-            _operation_metadata(row, now)
-            for row in _rows(record.get("operations"))
-            if row.get("run") == run
-        ]
-        if operations:
-            result["operations"] = operations
-    try:
-        _live_orchestration(
-            project, worktrees, record, result, now, scoped=scope is not None
-        )
-    except OrcaError as error:
-        result["reason"] = error.code
-    except (HarnessError, OSError, UnicodeError):
-        result["reason"] = "project_worktree_unavailable"
+    from .orca_command import observe_orchestration
+
+    observe_orchestration(project, worktrees, result, now, scope)
     return result
 
 
@@ -539,6 +354,7 @@ def status_snapshot(
     checkpoint: dict[str, object] | None,
     scope: Scope | None = None,
     select_run: bool = True,
+    observe_orca: bool = False,
 ) -> dict[str, Any]:
     project = project_root(project)
     now = datetime.now(UTC)
@@ -552,6 +368,7 @@ def status_snapshot(
         now,
         scope,
         select_run=select_run,
+        observe_orca=observe_orca,
     )
     workflow = mode_view(project, config.project, config.mode, scope)
     history = _events(events, project, config.project)
@@ -572,6 +389,11 @@ def status_snapshot(
     except (HarnessError, OSError):
         admission.update(status="unavailable", reason="admission_unavailable")
     run = orchestration["run_metadata"]
+    worktree_summary = None
+    if observe_orca:
+        from .orca_command import native_worktree_summary
+
+        worktree_summary = native_worktree_summary(project, worktrees, orchestration)
     activity = [
         date
         for value in (
@@ -609,11 +431,13 @@ def status_snapshot(
                 Counter(
                     string_field(row.get("status")) or "unknown"
                     for row in orchestration[key]
+                    if orchestration["status"] == "live"
                 )
             )
             for key in ("tasks", "workers", "operations")
         },
         "git_worktrees": worktrees,
+        "worktree_summary": worktree_summary,
         "quality_gates": _quality_gates(project, config, recorded, history),
         "events": history[-RECENT_EVENTS:],
         "managed_workers": managed_workers,
@@ -703,7 +527,9 @@ def render_report(snapshot: dict[str, Any], format: str) -> str:
                     "Última atividade conhecida": snapshot.get("last_activity_at"),
                 },
             ),
-            _section("Orquestração", snapshot.get("orchestration")),
+            _section("Tarefas", snapshot.get("mission_tasks")),
+            _section("Revisão", snapshot.get("review")),
+            _section("Execução externa", snapshot.get("orchestration")),
             _section("Git e alterações", snapshot.get("git_worktrees")),
             _section("Quality gates", snapshot.get("quality_gates")),
             _section("Eventos recentes", snapshot.get("events")),

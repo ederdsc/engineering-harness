@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from harness import dashboard, update
+from harness import dashboard, orca, update
 from harness.admission import Admission, Policy
 from harness.checkpoint import save_checkpoint
 from harness.config import Config, Gate
@@ -106,8 +106,8 @@ def test_snapshot_without_orca_uses_mvp_git_gates_events_and_admission(
     assert snapshot["mode"] == "engineering"
     assert snapshot["coordinator"] == "editor"
     assert snapshot["blockers"] == ["Dependência pendente"]
-    assert snapshot["orchestration"]["status"] == "unavailable"
-    assert snapshot["orchestration"]["reason"] == "cli_missing"
+    assert snapshot["orchestration"]["status"] == "not_observed"
+    assert snapshot["orchestration"]["reason"] is None
     assert snapshot["orchestration"]["workers"] == []
     assert [row["kind"] for row in snapshot["events"]] == [
         "validation_started",
@@ -146,7 +146,7 @@ def test_snapshot_without_orca_uses_mvp_git_gates_events_and_admission(
 class FixtureOrca:
     environment = "local"
 
-    def __init__(self, project: Path) -> None:
+    def __init__(self, project: Path, *, timeout: int = 20) -> None:
         self.project = project
 
     def probe(self) -> Runtime:
@@ -193,6 +193,11 @@ class FixtureOrca:
             {"id": "task_pending", "title": "Revisar", "status": "pending"},
             {"id": "task_foreign", "title": "foreign-task"},
         ]
+
+    def worker(self, dispatch: str) -> dict[str, Any]:
+        return next(
+            row for row in self.workers("run_local") if row["dispatchId"] == dispatch
+        )
 
     def call(self, *args: str) -> dict[str, Any]:
         assert args == ("orchestration", "run-show", "--id", "run_local", "--full")
@@ -247,9 +252,9 @@ def test_snapshot_scopes_live_orca_and_falls_back_to_enhanced_checkpoint(
             "operations": [],
         },
     }
-    monkeypatch.setattr(dashboard, "Orca", FixtureOrca)
+    monkeypatch.setattr(orca, "Orca", FixtureOrca)
     snapshot = dashboard.status_snapshot(
-        git_project, config, events=[], checkpoint=checkpoint
+        git_project, config, events=[], checkpoint=checkpoint, observe_orca=True
     )
     assert snapshot["checkpoint"]["orchestration"]["tasks"][0]["status"] == "pending"
     assert snapshot["checkpoint"]["requirements"] == ["Preservar a revisão"]
@@ -290,7 +295,7 @@ def test_snapshot_scopes_live_orca_and_falls_back_to_enhanced_checkpoint(
 
     monkeypatch.setattr(FixtureOrca, "probe", unavailable)
     fallback = dashboard.status_snapshot(
-        git_project, config, events=[], checkpoint=checkpoint
+        git_project, config, events=[], checkpoint=checkpoint, observe_orca=True
     )
     assert fallback["orchestration"]["status"] == "unavailable"
     assert fallback["orchestration"]["reason"] == "runtime_unavailable"
@@ -300,16 +305,46 @@ def test_snapshot_scopes_live_orca_and_falls_back_to_enhanced_checkpoint(
     ]
 
 
+def test_project_counts_verified_workers_when_mission_selection_is_ambiguous(
+    git_project: Path,
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with edit_record(git_project, "orca.json") as record:
+        record["runs"] = {"run_local": {}}
+        record["operations"] = {
+            "local": {
+                "run": "run_local",
+                "task": "task_local",
+                "dispatch": "ctx_local",
+                "workspace": f"repo::{git_project}",
+                "status": "assigned",
+            }
+        }
+    monkeypatch.setattr(orca, "Orca", FixtureOrca)
+    snapshot = dashboard.status_snapshot(
+        git_project,
+        config,
+        events=[],
+        checkpoint=None,
+        select_run=False,
+        observe_orca=True,
+    )
+    assert snapshot["orchestration"]["status"] == "selection_required"
+    assert not snapshot["orchestration"]["workers"]
+    assert snapshot["worktree_summary"]["workers_running"] == 1
+
+
 def test_imported_run_reference_does_not_query_unknown_run(
     git_project: Path,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(dashboard, "Orca", FixtureOrca)
+    monkeypatch.setattr(orca, "Orca", FixtureOrca)
     monkeypatch.setattr(FixtureOrca, "current_run", lambda _: None)
     checkpoint = {"project": "fixture", "orchestration": {"run": "run_imported"}}
     snapshot = dashboard.status_snapshot(
-        git_project, config, events=[], checkpoint=checkpoint
+        git_project, config, events=[], checkpoint=checkpoint, observe_orca=True
     )
     assert snapshot["orchestration"]["status"] == "unverified"
     assert snapshot["orchestration"]["run"] == "run_imported"

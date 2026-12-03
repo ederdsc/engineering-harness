@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,11 @@ class FixtureOrca(Orca):
     def worktree(self, selector: str) -> dict[str, Any]:
         path = self.project if selector == f"path:{self.project}" else self.worker_path
         return {
+            "id": f"repo::{path}",
+            "hostId": "local",
+            "parentWorktreeId": f"repo::{self.project}"
+            if path != self.project
+            else None,
             "repoId": "repo",
             "path": str(path),
             "isMainWorktree": path == self.project,
@@ -120,6 +126,26 @@ class FixtureOrca(Orca):
         self, *args: str, mutation: bool = False, timeout: float | None = None
     ) -> dict[str, Any]:
         self.calls.append(args)
+        if args[:2] == ("repo", "show"):
+            return {"repo": {"id": "repo", "path": str(self.project), "kind": "git"}}
+        if args[:2] == ("project", "setups"):
+            return {"setups": []}
+        if args[:2] == ("terminal", "show"):
+            return {
+                "terminal": {
+                    "handle": os.environ.get("ORCA_TERMINAL_HANDLE"),
+                    "worktreeId": f"repo::{self.project}",
+                    "executionHostId": "local",
+                }
+            }
+        if args[:2] == ("worktree", "list"):
+            return {
+                "truncated": False,
+                "worktrees": [
+                    self.worktree(f"path:{self.project}"),
+                    self.worktree("child"),
+                ],
+            }
         if args[1] == "run-create":
             self.run = "run_fixture"
             return {"runId": self.run}
@@ -349,3 +375,215 @@ def test_worker_writes_require_independent_target_and_git_scope(
     with pytest.raises(HarnessError, match="fora do escopo"):
         service.release(result["dispatch"], "verified", capacity)
     assert unexpected.read_text() == "keep me" and not client.released
+
+
+def test_direct_creation_pins_parent_and_separates_display_from_branch(
+    git_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.admission import Admission
+
+    commit(git_project)
+    child = git_project.parent / "allocated"
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(git_project),
+            "worktree",
+            "add",
+            "-b",
+            "technical-branch",
+            str(child),
+        ],
+        check=True,
+    )
+    client = FixtureOrca(git_project)
+    client.worker_path = child
+    monkeypatch.setenv("ORCA_TERMINAL_HANDLE", "term_coordinator")
+    monkeypatch.setattr(Admission, "check_resources", lambda *_: None)
+    original = client.call
+
+    def native(*args: str, **kwargs: Any) -> dict[str, Any]:
+        if args[:2] == ("worktree", "create"):
+            assert args[args.index("--parent-worktree") + 1] == "active"
+            assert args[args.index("--name") + 1] == "ct-sync-back"
+            assert args[args.index("--branch") + 1] == "technical-branch"
+            assert "--no-parent" not in args
+            return {"worktree": {"path": str(child)}}
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(client, "call", native)
+    service = Orchestration(git_project, client)
+    result = service.create_worktree(
+        "technical-branch",
+        "HEAD",
+        project_name="CT",
+        scope={"id": "sync"},
+        role="backend",
+    )
+    assert result["path"] == str(child)
+
+
+def test_readonly_reuses_coordinator_and_foreign_terminal_is_rejected(
+    git_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit(git_project)
+    client = FixtureOrca(git_project)
+    service = Orchestration(git_project, client)
+    service.create_run("fixture")
+    assert start(service, Slots())["workspace"] == f"repo::{git_project}"
+    native = next(
+        call for call in client.calls if call[:2] == ("orchestration", "worker-start")
+    )
+    assert native[native.index("--worktree") + 1] == f"id:repo::{git_project}"
+    original = client.call
+    monkeypatch.setenv("ORCA_TERMINAL_HANDLE", "term_foreign")
+
+    def foreign(*args: str, **kwargs: Any) -> dict[str, Any]:
+        if args[:2] == ("terminal", "show"):
+            return {
+                "terminal": {
+                    "handle": "term_foreign",
+                    "executionHostId": "ssh:other",
+                    "worktreeId": f"repo::{git_project}",
+                }
+            }
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(client, "call", foreign)
+    with pytest.raises(HarnessError, match="outro workspace ou host"):
+        service.repository_binding()
+
+
+def test_archive_checks_uncommitted_files_and_preserves_checkout(
+    git_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from harness.local_state import edit_record
+    from harness.orchestration import ORCA_RECORD
+
+    commit(git_project)
+    child = git_project.parent / "reviewed"
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(git_project),
+            "worktree",
+            "add",
+            "-b",
+            "reviewed",
+            str(child),
+        ],
+        check=True,
+    )
+    client = FixtureOrca(git_project)
+    client.worker_path = child
+    service = Orchestration(git_project, client)
+    original = client.call
+
+    def native(*args: str, **kwargs: Any) -> dict[str, Any]:
+        if args[:2] == ("terminal", "list"):
+            return {"truncated": False, "terminals": []}
+        if args[:2] == ("agent", "list"):
+            return {"agents": []}
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(client, "call", native)
+    with edit_record(git_project, ORCA_RECORD) as record:
+        record["worktrees"] = {
+            "reviewed": {
+                "status": "created",
+                "worktree": {"path": str(child), "id": f"repo::{child}"},
+            }
+        }
+    (child / "pending").write_text("protect")
+    with pytest.raises(HarnessError, match="mudanças pendentes"):
+        service.archive_worktree(f"path:{child}", preserve_ref=None, apply=True)
+    (child / "pending").unlink()
+    assert not service.archive_worktree(
+        f"path:{child}", preserve_ref=None, apply=False
+    )["applied"]
+    assert "archived_worktrees" not in service.local()
+    assert service.archive_worktree(f"path:{child}", preserve_ref=None, apply=True)[
+        "applied"
+    ]
+    assert child.exists() and str(child) in service.local()["archived_worktrees"]
+
+
+def test_worktree_reservation_counts_git_links_and_pending_operations(
+    git_project: Path,
+) -> None:
+    from harness.worktree_policy import reserve_worktree
+
+    commit(git_project)
+    child = git_project.parent / "occupied"
+    subprocess.run(
+        ["git", "-C", str(git_project), "worktree", "add", "--detach", str(child)],
+        check=True,
+    )
+    pending = {
+        "operations": {"worker": {"status": "unknown", "creates_worktree": True}}
+    }
+    with pytest.raises(HarnessError, match="Limite de worktrees"):
+        reserve_worktree(git_project, pending, 2, set())
+    reserve_worktree(git_project, pending, 3, set())
+
+
+def test_unbound_observer_can_read_registered_runs(
+    git_project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ORCA_CLI_COMMAND", "git")
+    orca = Orca(git_project)
+
+    def unbound(*_args: str) -> dict[str, Any]:
+        raise OrcaError("no_active_sender_terminal")
+
+    monkeypatch.setattr(orca, "call", unbound)
+    assert orca.current_run() is None
+
+
+def test_audit_finds_orphan_duplicate_and_unmanaged_settled_worker(
+    git_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit(git_project)
+    child = git_project.parent / "orphan"
+    subprocess.run(
+        ["git", "-C", str(git_project), "worktree", "add", "-b", "orphan", str(child)],
+        check=True,
+    )
+    client = FixtureOrca(git_project)
+    client.worker_path = child
+    original = client.call
+
+    def native(*args: str, **kwargs: Any) -> dict[str, Any]:
+        assert not kwargs.get("mutation")
+        if args[:2] == ("worktree", "list"):
+            orphan = {**client.worktree("child"), "parentWorktreeId": None}
+            return {
+                "truncated": False,
+                "worktrees": [client.worktree(f"path:{git_project}"), orphan],
+            }
+        if args[:2] == ("repo", "list"):
+            return {
+                "repos": [
+                    {"id": "repo", "path": str(git_project)},
+                    {"id": "duplicate", "path": str(child)},
+                ]
+            }
+        if args[:2] == ("orchestration", "run-list"):
+            return {"runs": [{"id": "raw-run"}]}
+        if args[:2] == ("orchestration", "worker-list"):
+            return {"workers": [{**client.worker("ctx_fixture"), "runId": "raw-run"}]}
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(client, "call", native)
+    findings = Orchestration(git_project, client).audit_worktrees()["findings"]
+    assert {row["code"] for row in findings} == {
+        "duplicate_registration",
+        "orphan_worktree",
+        "unassociated_worktree",
+        "settled_worker_retained",
+    }
+    assert child.exists()
+    assert not (git_project / ".git" / "engineering-harness").exists()

@@ -1,5 +1,7 @@
 # Adaptador Orca
 
+Integração explícita de compatibilidade. Use `harness status --watch --observe-orca`, `harness report --observe-orca` e `harness recover --dry-run --observe-orca` quando precisar da observação nativa. Para preservar ou atualizar um vínculo legado no checkpoint, use `checkpoint save --run RUN` ou `checkpoint save --observe-orca`. O fluxo diário de missões continua em [operação por capacidades](platform-independence.md).
+
 O núcleo usa Git e Python. A integração explícita usa o executável indicado por `ORCA_CLI_COMMAND`, ou `orca-ide` no Debian fora de uma sessão gerenciada. Em checkout de desenvolvimento do Orca, `ORCA_DEV_REPO_ROOT` seleciona `orca-dev`. O adaptador consulta a versão da CLI, a versão do Serve e as capacidades de `status --json`. Mutações exigem `orchestration.contract.v1`. Seletores explícitos exigem `orchestration.worker-launch-preferences.v1`. Um cliente pode funcionar com o Serve headless, inclusive sem o Orca Desktop conectado. [CLI](https://orca.dev/docs/cli/reference) · [Servidores remotos](https://orca.dev/docs/remote-servers) · [Skills embarcadas](https://orca.dev/docs/cli/skills)
 
 O adaptador atua no runtime do host local à CLI. Para trabalhar em outro host, execute o Harness no próprio host autorizado com seu Git e seus catálogos de modelos. O Harness compara o diretório Git comum do projeto com o worktree informado pelo Orca. Para virar origem de novos worktrees, cadastre um clone Git como projeto Git. Um workspace cadastrado como pasta pode não oferecer criação de worktrees. [Worktrees no Orca](https://orca.dev/docs/model/worktrees)
@@ -69,3 +71,24 @@ Um worker gerenciado que já foi liberado pelo Orca aparece com `review_status=p
 Use o Harness para delegar tarefas administradas e liberar seus workers. Essa é a instrução operacional dos agentes. O controle técnico usa a admissão e o recibo local em conjunto com o Run, a tarefa e o worktree observados. Um Dispatch iniciado diretamente no Run gerenciado fica `unverified`. Ele pode impedir a delegação conflitante e fica indisponível como dependência gerenciada. Uma dependência já concluída no Orca precisa de aceite registrado no Harness. O Orca controla as sessões e recebe operações nativas dentro do acesso já concedido ao operador. Os controles do Harness abrangem operações que ele administra e observações disponíveis para o Run selecionado.
 
 Se o runtime devolver erro ambíguo, preserve a reserva e inspecione a requisição antes de tentar de novo. `harness recover --dry-run` mostra o que exige reconciliação. [Orquestração e recuperação](https://orca.dev/docs/cli/orchestration)
+
+## Governança de worktrees
+
+O Harness confere o Git common directory, o checkout principal, o cadastro Git do Orca, o runtime e o host antes de criar. Usa o projectId da configuração do host quando o Orca o informa. Um terminal vinculado a outro workspace, host ou runtime bloqueia a operação. Se o repositório foi cadastrado como pasta ou se o Orca aponta para um clone diferente, revise o cadastro canônico antes de delegar. Rode o Harness no host que mantém o Git e o runtime autorizado.
+
+A hierarquia física no Orca é repositório Git, workspace do coordenador e worktrees filhas. A demanda agrupa seus workers pelo escopo da missão ou do Run. A associação aparece no registro do Harness. Uma demanda com implementação isolada usa `new-child`. A criação direta usa `--parent-worktree active` quando a sessão atual é o coordenador verificado. A seleção explícita de uma worktree existente exige a mesma linhagem. Revisões somente leitura podem usar o checkout limpo do coordenador. Uma tarefa relacionada pode reutilizar uma worktree livre, limpa e compatível com a base atual. Use mensagens ao Dispatch para continuar o mesmo trabalho com um worker ativo.
+
+Os nomes visuais seguem o formato `projeto-demanda-papel`, como `ct-sync-back` e `crm-redesign-ux`. Na criação direta, `--name` fixa a branch técnica e o Harness gera o nome visual. Use `--role` para informar o papel, se necessário.
+
+```sh
+harness orca worktree-audit --json
+harness orca worktree-archive --worktree "path:$WORKTREE" --dry-run
+harness orca worktree-archive --worktree "path:$WORKTREE" \
+  --preserve-ref refs/heads/main --apply
+```
+
+A auditoria compara inventário Git, cadastro Orca, vínculos e recibos. Um cadastro com o mesmo Git comum é uma duplicata. Clones vinculados ao mesmo remoto são candidatos para revisão. As recomendações exigem verificação antes de qualquer mudança no Orca.
+
+O arquivamento explícito exige checkout limpo, revisão e liberação dos workers, ausência de sessões ou dependências ativas e um commit alcançável por uma referência Git. O Harness registra o arquivamento em seu estado local e conserva o checkout. A versão Orca Serve 1.4.278 não expõe uma ação de arquivamento de checkout na CLI instalada. A remoção de arquivos ou branches fica a cargo do operador. Para suspender um worker ocioso que já entregou, use primeiro `harness orca release --dry-run` e depois a liberação com evidência. Um worker ainda executando ou aguardando resposta mantém a sessão.
+
+[Limites de admissão](admission.md) · [Orquestração oficial](https://orca.dev/docs/cli/orchestration) · [Worktrees no Orca](https://orca.dev/docs/model/worktrees)

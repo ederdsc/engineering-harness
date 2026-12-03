@@ -40,6 +40,8 @@ Ao configurar uma candidata com apenas `agent`, a política autoriza o uso do pa
 
 `RouteNotConfigured` indica que a política não atribui uma rota ou agente padrão à especialidade. A CLI pode tratar apenas essa exceção como ausência de override quando o operador tiver autorizado explicitamente um agente padrão disponível no host. Nesse caso, a rota direta deve usar `model=None` e `effort=None`. Erros de política e `RouteUnavailable` bloqueiam essa escolha direta. `model` e `effort` registram a solicitação do resolvedor. O lançamento registra os seletores efetivos quando o runtime os informa e indica quando essa evidência estiver ausente.
 
+Use `harness route --role backend --agent codex --agent claude --complexity medium --risk medium` para avaliar os clientes verificados e autorizados no ambiente. O comando respeita `provider-limit`, retorna a solicitação proposta e as alternativas e dispensa iniciar um agente. Use os mecanismos nativos para aplicar a seleção e registre o modelo observado somente quando houver evidência do executor.
+
 ## Evidência do catálogo
 
 `provider_catalog(project, agent)` consulta o cliente instalado no `PATH` e executa no diretório do checkout com o contexto de conta da sessão. Use a mesma instalação, ambiente e conta do lançamento. O Harness não abre arquivos de credenciais, não extrai tokens e não solicita login, refresh explícito ou alterações de conta. As consultas não enviam prompts e não iniciam turnos de inferência.

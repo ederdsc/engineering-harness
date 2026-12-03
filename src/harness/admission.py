@@ -33,8 +33,9 @@ class AdmissionDenied(HarnessError):
 
 @dataclass(frozen=True)
 class Policy:
-    max_project_workers: int = 3
-    max_host_workers: int = 3
+    max_project_workers: int = 4
+    max_project_worktrees: int = 8
+    max_host_workers: int = 4
     max_concurrent_builds: int = 1
     max_attempts: int = 1
     worker_timeout_seconds: float = 60
@@ -45,7 +46,8 @@ class Policy:
     max_load_1m: float | None = None
 
     def __post_init__(self) -> None:
-        _admission_integer("max_project_workers", self.max_project_workers, 0, 3)
+        _admission_integer("max_project_workers", self.max_project_workers, 0)
+        _admission_integer("max_project_worktrees", self.max_project_worktrees, 0)
         _admission_integer("max_host_workers", self.max_host_workers, 0)
         _admission_integer("max_concurrent_builds", self.max_concurrent_builds, 0)
         _admission_integer("max_attempts", self.max_attempts, 1)
@@ -334,7 +336,7 @@ class Admission:
                 "Não foi possível acessar o estado de admissão."
             ) from error
 
-    def _admission_resources(self) -> None:
+    def check_resources(self, location: Path | None = None) -> None:
         minimums = {
             metric: getattr(self.policy, name)
             for name, metric in _MINIMUM_METRICS.items()
@@ -343,7 +345,7 @@ class Admission:
         max_load = self.policy.max_load_1m
         if not minimums and max_load is None:
             return
-        snapshot = resource_snapshot(self.project)
+        snapshot = resource_snapshot(location or self.project)
         for metric, limit in minimums.items():
             value = snapshot.get(metric)
             if value is None or value < limit:
@@ -374,7 +376,24 @@ class Admission:
                 raise AdmissionDenied("Limite de workers do projeto atingido.")
             if len(records) >= self.policy.max_host_workers:
                 raise AdmissionDenied("Limite de workers do host atingido.")
-            self._admission_resources()
+            self.check_resources()
+            if len(project_records) >= 4 or len(records) >= 4:
+                snapshot = resource_snapshot(self.project)
+                for metric, limit in {
+                    "memory_available_bytes": 512 * 1024**2,
+                    "disk_free_bytes": 512 * 1024**2,
+                }.items():
+                    if (snapshot.get(metric) or 0) < limit:
+                        raise AdmissionDenied(
+                            "Recursos insuficientes para ampliar a concorrência."
+                        )
+                if self.policy.min_swap_free_bytes is None and (
+                    (snapshot.get("memory_available_bytes") or 0) < 1024**3
+                    and (snapshot.get("swap_free_bytes") or 0) < 256 * 1024**2
+                ):
+                    raise AdmissionDenied(
+                        "Memória e swap insuficientes para ampliar a concorrência."
+                    )
             record: WorkerReservation = {
                 "operation": operation,
                 "project_key": self.project_key,
@@ -406,7 +425,7 @@ class Admission:
         fd = None
         try:
             with self._admission_lock() as parent:
-                self._admission_resources()
+                self.check_resources()
                 fd = _admission_claim_build(parent, self.policy.max_concurrent_builds)
             yield fd
         finally:

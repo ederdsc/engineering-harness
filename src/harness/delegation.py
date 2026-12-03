@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .config import allowed_keys, load_yaml, mapping, text
+from .config import MODES, allowed_keys, load_yaml, mapping, text
 from .files import destination
 from .project import HarnessError, git
 
@@ -101,3 +101,100 @@ def base_commit(project: Path, ref: str) -> str:
     return git(
         project, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"
     )
+
+
+CAPABILITIES = (
+    "delegation",
+    "parallel",
+    "isolation",
+    "communication",
+    "independent_review",
+)
+
+
+def execution_plan(
+    project: Path,
+    brief: Brief,
+    mode: str,
+    capabilities: set[str],
+    *,
+    independent: bool,
+    concurrent: bool,
+    project_workers: int | None,
+    host_workers: int | None,
+    isolations: int | None,
+) -> dict[str, object]:
+    """Plan against coordinator observations. The native executor still owns admission."""
+    from .admission import Admission, AdmissionDenied, load_policy
+    from .modes import _minimum
+
+    result: dict[str, object] = {
+        "task": asdict(brief),
+        "strategy": "direct",
+        "schedule": "sequential",
+        "isolation_required": False,
+        "independent_review_required": independent,
+        "reason": None,
+    }
+    if brief.blockers:
+        return {**result, "strategy": None, "reason": "task_blocked"}
+    minimum = MODES[
+        _minimum(
+            {
+                "risk": brief.risk,
+                "complexity": brief.complexity,
+                "independent_review": independent,
+            }
+        )
+    ]
+    if MODES.index(mode) < MODES.index(minimum):
+        return {
+            **result,
+            "strategy": None,
+            "minimum_mode": minimum,
+            "reason": "workflow_escalation_required",
+        }
+    if not independent and brief.complexity == brief.risk == "low" and mode == "quick":
+        return result
+    reason = None
+    if independent and "independent_review" not in capabilities:
+        reason = "independent_review_unavailable"
+    elif not {"delegation", "communication"} <= capabilities:
+        reason = "delegation_or_communication_unavailable"
+    elif project_workers is None or host_workers is None:
+        reason = "worker_usage_unknown"
+    else:
+        policy = load_policy(project)
+        if (
+            project_workers >= policy.max_project_workers
+            or host_workers >= policy.max_host_workers
+        ):
+            reason = "worker_limit"
+        else:
+            try:
+                Admission(project, policy).check_resources()
+            except AdmissionDenied:
+                reason = "resource_limit"
+    if reason:
+        return {
+            **result,
+            "strategy": None if independent else "direct",
+            "reason": reason,
+        }
+
+    parallel = concurrent and "parallel" in capabilities
+    isolated = bool(parallel and brief.write)
+    if isolated and (
+        "isolation" not in capabilities
+        or isolations is None
+        or isolations >= policy.max_project_worktrees
+    ):
+        parallel = isolated = False
+        reason = "isolation_unavailable_or_at_limit"
+    return {
+        **result,
+        "strategy": "native",
+        "schedule": "parallel" if parallel else "sequential",
+        "isolation_required": isolated,
+        "reason": reason,
+    }

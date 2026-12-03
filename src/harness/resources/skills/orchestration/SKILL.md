@@ -1,24 +1,13 @@
 ---
 name: orchestration
-description: "Coordenar trabalho paralelo com isolamento ou acompanhar uma tarefa delegada."
+description: "Planejar delegação, concorrência, comunicação, revisão independente e integração quando a demanda se beneficia de trabalho separado."
 ---
 
-# orchestration
+# Coordenação por capacidades
 
-Use esta skill quando precisar coordenar trabalho paralelo com isolamento ou acompanhar uma tarefa delegada.
+1. Decomponha a missão em tarefas verificáveis, com dependências, critério de aceite, entregáveis e caminhos de escrita. Deixe correções pequenas em execução direta.
+2. Identifique capacidades pela documentação e pelas skills do ambiente. Verifique provedor, disponibilidade de modelos, quota, limites de concorrência e recursos. Use `harness execution plan --spec BRIEF.yml` para avaliar o brief com as capacidades e contagens observadas.
+3. Delegue pela interface nativa autorizada. Compartilhe um checkout somente quando for seguro. Isole escritas concorrentes, preserve o Git common directory e mantenha cada worker no escopo atribuído. Sem comunicação ou isolamento confiável, use execução sequencial ou registre a capacidade obrigatória indisponível.
+4. Integre após revisar evidências, diff e gates atuais. Em revisão independente, registre revisor distinto, resultado e revisão Git. Confirme estado, trabalho preservado e dependências antes de encerrar recursos. Se uma operação tiver efeito incerto, reconcilie pelo mecanismo nativo antes de repetir.
 
-## Procedimento
-
-Leia os critérios da tarefa, confira as capacidades da sessão e escolha um worker somente quando houver ganho. Atribua objetivo, escopo de escrita e evidência.
-
-## Ferramentas
-
-Use o guia embarcado do orquestrador, o estado de Git, IDs de Run e Dispatch e o recibo da operação.
-
-## Restrições
-
-Use até três auxiliares e trate execução incerta por reconciliação. A autoridade do Run vem do orquestrador.
-
-## Conclusão
-
-Confirme cada entrega e libere o worker concluído pelo mecanismo do ambiente.
+Conclua com tarefas, resultados, limites, critérios e evidências registrados no escopo da missão.

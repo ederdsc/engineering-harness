@@ -18,16 +18,16 @@ from .config import (
     read_config,
 )
 from .continuity_command import add_continuity_parsers, run_continuity
+from .delegation import CAPABILITIES
 from .event_producers import record_event
 from .files import destination, existing
 from .gates import check, validated_directory
 from .installation import SKILL_DIRS, bootstrap, install, resource
-from .local_state import read_record
 from .missions import add_mission_parser, run_mission
-from .modes import SIGNALS, Scope, add_mode_parser, mode_view, select_scope, set_mode
-from .orca import Orca, OrcaError
-from .orca_command import add_orca_parser, run_orca
+from .modes import SIGNALS, add_mode_parser, mode_view, select_scope, set_mode
+from .orca_command import add_orca_parser
 from .project import HarnessError, project_root
+from .quota import AGENTS
 from .session import add_session_parser, authority, discover, guide
 from .session import start as start_session
 from .skill_registry import add_registry_commands, run_registry
@@ -68,6 +68,27 @@ def cli(version_pin: str) -> argparse.ArgumentParser:
     skill_install.add_argument("--dry-run", action="store_true")
     skill_install.add_argument("names", nargs="*")
     add_registry_commands(skill_commands)
+    execution = commands.add_parser(
+        "execution", help="planeja com capacidades observadas"
+    )
+    plan = execution.add_subparsers(dest="operation", required=True).add_parser("plan")
+    plan.add_argument("--spec", type=Path, required=True)
+    plan.add_argument("--capability", action="append", default=[], choices=CAPABILITIES)
+    plan.add_argument("--concurrent", action="store_true")
+    plan.add_argument("--independent-review", action="store_true")
+    for bound in ("project-workers", "host-workers"):
+        plan.add_argument("--" + bound, type=int)
+    plan.add_argument("--active-isolations", "--worktrees", dest="isolations", type=int)
+
+    route = commands.add_parser(
+        "route", help="avalia o roteamento sem iniciar um agente"
+    )
+    route.add_argument("--role", required=True)
+    route.add_argument("--agent", action="append", required=True, choices=AGENTS)
+    for fact in ("complexity", "risk"):
+        route.add_argument(
+            "--" + fact, choices=("low", "medium", "high", "critical"), default="low"
+        )
     add_continuity_parsers(commands)
     add_orca_parser(commands)
     add_update_parser(commands)
@@ -109,31 +130,6 @@ def skills_command(args: argparse.Namespace) -> int:
         for name in names
     }
     return print_install(install(root, contents, args.dry_run, compare=True))
-
-
-def _orca_run_scope(args: argparse.Namespace, root: Path) -> Scope | None:
-    if explicit := getattr(args, "run", None):
-        return Scope("run", explicit)
-    if args.orca_action not in {"plan", "delegate", "release", "send"}:
-        return None
-    registry = read_record(root, "orca.json") or {}
-    runs = registry.get("runs", {})
-    if not runs:
-        return None
-    if dispatch := getattr(args, "dispatch", None):
-        rows = registry.get("operations", {}).values()
-        match = {row.get("run") for row in rows if row.get("dispatch") == dispatch}
-        selected = next(iter(match)) if len(match) == 1 else None
-    else:
-        try:
-            selected = Orca(root).current_run()
-        except OrcaError:
-            return None
-    return (
-        Scope("run", selected)
-        if isinstance(selected, str) and selected in runs
-        else None
-    )
 
 
 def run(args: argparse.Namespace, pin: str) -> int:
@@ -201,57 +197,75 @@ def run(args: argparse.Namespace, pin: str) -> int:
         print_json(mode_view(root, config.project, config.mode, scope))
         return 0
     scope = select_scope(args.mission_id, args.workflow_run)
+    if args.command == "execution":
+        from .delegation import execution_plan, read_brief
+
+        counts = (args.project_workers, args.host_workers, args.isolations)
+        if any(value is not None and value < 0 for value in counts):
+            raise HarnessError(
+                "Os totais observados devem ser iguais ou maiores que zero."
+            )
+        workflow = mode_view(root, config.project, config.mode, scope)
+        plan = execution_plan(
+            root,
+            read_brief(args.spec),
+            workflow["effective"],
+            set(args.capability),
+            independent=args.independent_review
+            or workflow["facts"].get("independent_review", False),
+            concurrent=args.concurrent,
+            project_workers=args.project_workers,
+            host_workers=args.host_workers,
+            isolations=args.isolations,
+        )
+        print_json(plan)
+        return int(plan["strategy"] is None)
+    if args.command == "route":
+        from .quota import provider_limits
+        from .routing import RouteUnavailable, provider_catalog, resolve_route
+
+        try:
+            route_plan = resolve_route(
+                root,
+                role=args.role,
+                complexity=args.complexity,
+                risk=args.risk,
+                available_agents=set(args.agent),
+                catalog=lambda agent: provider_catalog(root, agent),
+                unavailable={
+                    row["agent"]: "backoff ativo do provedor"
+                    for row in provider_limits(root)
+                    if row["blocked"]
+                },
+            )
+        except RouteUnavailable as error:
+            print_json(
+                {
+                    "selection": None,
+                    "alternatives": [asdict(row) for row in error.alternatives],
+                }
+            )
+            return 1
+        print_json(asdict(route_plan))
+        return 0
     writes_continuity = (
         args.command == "checkpoint" and args.action in {"save", "import"}
     ) or (args.command == "recover" and args.apply)
-    if writes_continuity and scope and authority(root)["role"] != "coordinator":
-        raise HarnessError("Registre as evidências pelo Dispatch do worker.")
+    if writes_continuity and authority(root)["role"] != "coordinator":
+        raise HarnessError(
+            "Entregue as evidências ao coordenador pelo canal autorizado."
+        )
     if args.command == "mission":
         if args.mission_action != "list" and authority(root)["role"] != "coordinator":
             raise HarnessError(
-                "Use o Dispatch para devolver evidências ao coordenador."
+                "Devolva as evidências ao coordenador pelo canal autorizado."
             )
         print_json(run_mission(args, root, config, scope))
         return 0
     if args.command == "orca":
-        if (
-            args.orca_action in {"run-create", "worktree-create", "delegate"}
-            and authority(root)["role"] != "coordinator"
-        ):
-            raise HarnessError(
-                "O worker deve entregar pelo Dispatch. Só o coordenador pode recrutar."
-            )
-        if hasattr(args, "run") and scope is not None and scope.kind == "run":
-            if args.run is not None and args.run != scope.name:
-                raise HarnessError("O Run do Orca diverge do escopo de workflow.")
-            args.run = scope.name
-        run_scope = _orca_run_scope(args, root)
-        effective_scope = scope or run_scope
-        workflow = mode_view(root, config.project, config.mode, effective_scope)
-        args.orca_run_scope = None
-        if scope is not None and scope.kind == "mission" and run_scope is not None:
-            run_mode = mode_view(root, config.project, config.mode, run_scope)
-            if run_mode["source"] == "scoped":
-                args.orca_run_scope = run_scope
-                if MODES.index(run_mode["effective"]) > MODES.index(
-                    workflow["effective"]
-                ):
-                    raise HarnessError(
-                        "O Run exige um workflow mais rigoroso. Reclassifique a missão."
-                    )
-        if scope is None and workflow["source"] == "scoped":
-            scope = effective_scope
-        if (
-            scope is not None
-            and scope.kind == "run"
-            and args.orca_action == "run-create"
-        ):
-            raise HarnessError(
-                "Selecione o identificador do novo Run depois de criá-lo."
-            )
-        args.workflow_scope = scope
-        args.effective_mode = workflow["effective"]
-        return run_orca(args, root, config, print_json)
+        from .orca_command import run_compatibility
+
+        return run_compatibility(args, root, config, scope, print_json)
     if args.command in {"doctor", "config"}:
         data: dict[str, object] = {
             "root": str(root),
@@ -278,6 +292,8 @@ def run(args: argparse.Namespace, pin: str) -> int:
             data["resources"] = resource_snapshot(root)
             orca_ready = True
             if args.orca:
+                from .orca import Orca, OrcaError
+
                 try:
                     runtime = Orca(root).probe()
                     orca_ready = runtime.ready

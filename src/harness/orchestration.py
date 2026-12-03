@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+from . import worktree_policy as placement_policy
+from .admission import Admission, load_policy
 from .delegation import Brief, areas_overlap, base_commit
 from .event_producers import record_event
 from .local_state import edit_record, read_record
@@ -197,6 +199,60 @@ class Orchestration:
             raise HarnessError("Worktree fora do repositório local autorizado.")
         return tree
 
+    def repository_binding(self, *, mutation: bool = True) -> dict[str, str | None]:
+        runtime = self.orca.probe()
+        runtime.require()
+        return placement_policy.identity(
+            self.project,
+            self.orca,
+            runtime,
+            self.project_worktree(),
+            check_terminal=mutation,
+        )
+
+    def audit_worktrees(self) -> dict[str, Any]:
+        return placement_policy.audit(
+            self.project,
+            self.orca,
+            self.repository_binding(mutation=False),
+            self.local(),
+        )
+
+    def archive_worktree(
+        self,
+        selector: str,
+        *,
+        preserve_ref: str | None,
+        apply: bool,
+    ) -> dict[str, Any]:
+        binding = self.repository_binding(mutation=apply)
+        tree = self.project_worktree(selector)
+        if not apply:
+            plan = placement_policy.archive_plan(
+                self.project,
+                self.orca,
+                binding,
+                tree,
+                self.local(),
+                preserve_ref,
+            )
+            return {**plan, "applied": False}
+        with edit_record(self.project, ORCA_RECORD) as record:
+            plan = placement_policy.archive_plan(
+                self.project,
+                self.orca,
+                binding,
+                tree,
+                record,
+                preserve_ref,
+            )
+            record.setdefault("archived_worktrees", {})[plan["worktree"]] = {
+                **plan,
+                "identity": binding,
+                "archived_at": now(),
+            }
+        return {**plan, "applied": True}
+
     def discovery(self) -> dict[str, Any]:
         runtime = self.orca.probe()
         if not runtime.ready:
@@ -241,8 +297,7 @@ class Orchestration:
         return target
 
     def create_run(self, objective: str) -> dict[str, Any]:
-        self.orca.probe().require()
-        self.project_worktree()
+        binding = self.repository_binding()
         operation = uuid4().hex
         with edit_record(self.project, ORCA_RECORD) as record:
             if record.get("run_creation"):
@@ -276,17 +331,43 @@ class Orchestration:
             raise
         with edit_record(self.project, ORCA_RECORD) as record:
             record.pop("run_creation", None)
-            record.setdefault("runs", {})[run] = {"created_at": now()}
+            record.setdefault("runs", {})[run] = {
+                "created_at": now(),
+                "identity": binding,
+            }
         return {"run": run}
 
-    def create_worktree(self, name: str, base: str) -> dict[str, Any]:
-        self.orca.probe().require()
-        tree = self.project_worktree()
-        repo = identifier(tree.get("repoId"), "repo")
+    def create_worktree(
+        self,
+        name: str,
+        base: str,
+        *,
+        scope: dict[str, str] | None = None,
+        project_name: str | None = None,
+        role: str = "work",
+    ) -> dict[str, Any]:
+        binding = self.repository_binding()
+        repo = identifier(binding["repo_id"], "repo")
         name = identifier(name, "nome do worktree")
         git(self.project, "check-ref-format", "--branch", name)
         expected = base_commit(self.project, base)
+        policy = load_policy(self.project)
+        destination = binding["worktree_base"]
+        Admission(self.project, policy).check_resources(
+            Path(destination) if destination else None
+        )
+        display = placement_policy.visual_name(
+            project_name or self.project.name,
+            scope["id"] if scope else name,
+            role,
+        )
         with edit_record(self.project, ORCA_RECORD) as record:
+            placement_policy.reserve_worktree(
+                self.project,
+                record,
+                policy.max_project_worktrees,
+                placement_policy.archived_paths(record),
+            )
             worktrees = object_field(
                 record.setdefault("worktrees", {}), "local_worktrees"
             )
@@ -298,6 +379,8 @@ class Orchestration:
                 "status": "pending",
                 "base_commit": expected,
                 "repo": repo,
+                "identity": binding,
+                "mission_scope": scope,
             }
         try:
             result = self.orca.call(
@@ -306,7 +389,13 @@ class Orchestration:
                 "--repo",
                 f"id:{repo}",
                 "--name",
+                display,
+                "--branch",
                 name,
+                "--parent-worktree",
+                "active"
+                if binding["terminal"]
+                else f"id:{binding['coordinator_worktree']}",
                 "--base-branch",
                 base,
                 "--setup",
@@ -319,6 +408,7 @@ class Orchestration:
                 raise OrcaError("worktree_path_unconfirmed", uncertain=True)
             path = Path(location)
             tree = self.project_worktree(f"path:{path}")
+            placement_policy.check_child(tree, binding, [], direct=True)
             if tree.get("repoId") != repo or base_commit(path, "HEAD") != expected:
                 raise OrcaError("worktree_receipt_mismatch", uncertain=True)
         except (HarnessError, OSError) as error:
@@ -522,6 +612,7 @@ class Orchestration:
         max_attempts: int,
         validate_route: Callable[[str, str | None, str | None, Path], None],
         mission_scope: dict[str, str] | None = None,
+        project_name: str | None = None,
     ) -> dict[str, Any]:
         runtime = self.orca.probe()
         runtime.require()
@@ -530,9 +621,26 @@ class Orchestration:
         if effort and not model:
             raise HarnessError("O esforço requer um modelo explícito.")
         home = self.project_worktree()
+        binding = placement_policy.identity(self.project, self.orca, runtime, home)
         run_id = self.authorized_run(run)
+        mission_scope = mission_scope or {"kind": "run", "id": run_id}
         repo = identifier(home.get("repoId"), "repo")
         task_key = identifier(brief.id, "tarefa")
+        prior_identity = self.local().get("runs", {}).get(run_id, {}).get("identity")
+        if prior_identity and any(
+            prior_identity.get(key) != binding[key]
+            for key in (
+                "repo_id",
+                "project_id",
+                "runtime_id",
+                "host",
+                "git_common_dir",
+                "coordinator_worktree",
+            )
+        ):
+            raise HarnessError(
+                "A identidade ou o workspace do Run mudou. Reconcilie no Orca."
+            )
         if selector is None and model is not None:
             raise HarnessError(
                 "A validação de modelo explícito exige um worktree existente no host."
@@ -541,8 +649,53 @@ class Orchestration:
             raise HarnessError(
                 "O adaptador Orca não oferece esforço de raciocínio para OpenCode."
             )
-        if selector is not None:
-            placement = self.project_worktree(selector)
+        if selector is None and brief.write:
+            for previous in self.local().get("operations", {}).values():
+                candidate = string_field(previous.get("workspace"))
+                if not (
+                    candidate
+                    and previous.get("mission_scope") == mission_scope
+                    and previous.get("write") == brief.write
+                    and _reviewed(previous)
+                ):
+                    continue
+                try:
+                    existing = self.project_worktree(f"id:{candidate}")
+                    placement_policy.check_child(existing, binding, [], direct=True)
+                    candidate_path = Path(existing["path"])
+                    if (
+                        existing.get("isArchived") is not True
+                        and str(candidate_path)
+                        not in placement_policy.archived_paths(self.local())
+                        and placement_policy.clean(candidate_path)
+                        and base_commit(candidate_path, "HEAD")
+                        == base_commit(self.project, "HEAD")
+                    ):
+                        selector = f"id:{candidate}"
+                        break
+                except (HarnessError, OSError):
+                    continue
+        if selector is not None or (
+            not brief.write and placement_policy.clean(self.project)
+        ):
+            placement = self.project_worktree(selector) if selector else home
+            if brief.write and (
+                placement.get("id") == home.get("id")
+                or placement.get("isMainWorktree") is not False
+            ):
+                raise HarnessError(
+                    "O worker requer worktree dedicado e limpo para a tarefa."
+                )
+            placement_policy.check_child(
+                placement,
+                binding,
+                placement_policy.inventory(self.orca, repo)
+                if selector and placement.get("id") != home.get("id")
+                else [],
+                allow_current=not brief.write,
+            )
+            if placement.get("isArchived") is True:
+                raise HarnessError("Worktree arquivada no Orca.")
             path = Path(placement["path"])
             if (
                 brief.write
@@ -553,9 +706,7 @@ class Orchestration:
                 raise HarnessError(
                     "O worker requer worktree dedicado e limpo para a tarefa."
                 )
-            workspace = (
-                identifier(placement["repoId"], "repo do worktree") + "::" + str(path)
-            )
+            workspace = f"{repo}::{path}"
             args = ["--worktree", f"id:{workspace}"]
         else:
             workspace = None
@@ -571,7 +722,11 @@ class Orchestration:
                 "--worktree",
                 "new-child",
                 "--name",
-                task_key,
+                placement_policy.visual_name(
+                    project_name or self.project.name,
+                    mission_scope["id"] if mission_scope else task_key,
+                    brief.role,
+                ),
                 "--base-branch",
                 base_branch,
                 "--setup",
@@ -579,7 +734,12 @@ class Orchestration:
                 "--repo",
                 f"id:{repo}",
             ]
+        if binding["terminal"]:
+            args += ["--from", binding["terminal"]]
         baseline = base_commit(path, "HEAD")
+        if isinstance(capacity, Admission):
+            destination = binding["worktree_base"] if workspace is None else str(path)
+            capacity.check_resources(Path(destination) if destination else None)
         integration_ref = git(
             self.project, "symbolic-ref", "--quiet", "HEAD", allow_failure=True
         )
@@ -613,6 +773,15 @@ class Orchestration:
                     )
             if attempts >= max_attempts:
                 raise HarnessError("Limite de tentativas atingido para a tarefa.")
+            if str(path) in placement_policy.archived_paths(record):
+                raise HarnessError("Worktree arquivada. Escolha uma worktree ativa.")
+            if workspace is None:
+                placement_policy.reserve_worktree(
+                    self.project,
+                    record,
+                    load_policy(self.project).max_project_worktrees,
+                    placement_policy.archived_paths(record),
+                )
             self._check_native_workers(
                 run_id, repo, workspace, brief, list(operations.values())
             )
@@ -623,8 +792,11 @@ class Orchestration:
                 "task_key": task_key,
                 "requested": {"agent": agent, "model": model, "effort": effort},
                 "workspace": workspace,
+                "creates_worktree": workspace is None,
+                "identity": binding,
                 "base_commit": baseline,
                 "write": brief.write,
+                "dependencies": brief.depends_on,
                 "integration_ref": integration_ref,
                 "started_at": now(),
                 **({"mission_scope": mission_scope} if mission_scope else {}),
@@ -658,7 +830,7 @@ class Orchestration:
                                 "mission_scope": mission_scope,
                                 "worker_instruction": (
                                     "Use somente o escopo delegado. Identifique sua autoridade "
-                                    "com harness session discover --dispatch DISPATCH usando o "
+                                    "com HARNESS_ROLE=worker harness session discover --assignment DISPATCH usando o "
                                     "Dispatch fornecido pelo Orca. Devolva evidências ao coordenador "
                                     "pelo Dispatch. Preserve os limites de escrita e recrutamento."
                                 ),
@@ -744,6 +916,7 @@ class Orchestration:
         status = {"ready": "assigned", "starting": "pending"}.get(
             state or "", "unknown"
         )
+        expected_workspace = workspace
         workspace = (
             receipt_effect(result, "worktree")
             or string_field(result.get("workspace"))
@@ -755,7 +928,22 @@ class Orchestration:
             if isinstance(observed_run, dict)
             else None
         )
-        if workspace is None or (reported_run is not None and reported_run != run_id):
+        try:
+            if not workspace or (reported_run is not None and reported_run != run_id):
+                raise HarnessError("O Orca devolveu um workspace ou Run divergente.")
+            if expected_workspace:
+                if not _same_workspace(workspace, expected_workspace):
+                    raise HarnessError(
+                        "O Orca devolveu um workspace diferente do solicitado."
+                    )
+            else:
+                observed = self.project_worktree(
+                    f"id:{workspace}" if "::" in workspace else f"path:{workspace}"
+                )
+                placement_policy.check_child(observed, binding, [], direct=True)
+                if observed.get("id") == binding["coordinator_worktree"]:
+                    raise HarnessError("O isolamento do worker não foi confirmado.")
+        except (HarnessError, OSError):
             status = "unknown"
         stored = self.remember_start(
             operation,
@@ -766,6 +954,9 @@ class Orchestration:
                 "workspace": workspace,
                 "effective": effective,
                 "runtime_state": state,
+                "launch_provenance": "unverified"
+                if status == "unknown"
+                else "verified",
                 "terminal": receipt_effect(result, "terminal", "agent"),
             },
         )

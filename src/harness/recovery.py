@@ -5,16 +5,15 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from .checkpoint import read_checkpoint, worktree_state
 from .git_state import worktree_inventory
 from .local_state import edit_record, read_record
-from .metadata import label
+from .metadata import label, string_field
 from .modes import Scope
-from .orca import Orca, OrcaError, string_field
-from .orchestration import Orchestration, now
 from .project import HarnessError, common_dir
 from .quota import provider_limits
 
@@ -29,118 +28,12 @@ UNKNOWN = {
 
 
 def current_coordinator() -> str:
-    handle = os.environ.get("ORCA_TERMINAL_HANDLE")
     session = os.environ.get("HARNESS_COORDINATOR")
     return label(
-        handle or session or f"local-session:{os.geteuid()}:{os.getsid(0)}",
+        session or f"local-session:{os.geteuid()}:{os.getsid(0)}",
         "coordenador",
         limit=160,
     )
-
-
-def capture_orchestration(
-    project: Path, run_id: str | None = None, *, checkpoint: bool = False
-) -> dict[str, object] | None:
-    record = read_record(project, "orca.json")
-    runs = record.get("runs", {}) if record is not None else {}
-    if not isinstance(runs, dict):
-        raise HarnessError("Registro local de Runs inválido.")
-    if run_id is not None and run_id not in runs:
-        raise HarnessError("Run ausente do registro deste projeto.")
-    if not runs:
-        return None
-    selected = run_id or max(runs, key=lambda key: runs[key].get("created_at", ""))
-    try:
-        runtime = Orca(project)
-        if run_id is None and (bound := runtime.current_run()) in runs:
-            assert bound is not None
-            selected = bound
-        live = Orchestration(project, runtime).snapshot(selected)
-    except (OrcaError, OSError) as error:
-        return {
-            "run": selected,
-            "refresh": "unavailable",
-            "coordinator_bound": False,
-            "reason": error.code
-            if isinstance(error, OrcaError)
-            else "runtime_unavailable",
-        }
-    return {
-        "run": selected,
-        "refresh": "live",
-        "coordinator_bound": live["coordinator_bound"],
-        "tasks": [
-            {
-                key: row.get(key)
-                for key in (
-                    "id",
-                    "status",
-                    "updatedAt",
-                    *(() if checkpoint else ("acceptance",)),
-                )
-            }
-            for row in live["tasks"]
-        ],
-        "workers": [
-            {
-                key: row.get(key)
-                for key in (
-                    "dispatchId",
-                    "taskId",
-                    "workspace",
-                    "liveness",
-                    "terminalState",
-                    "status",
-                )
-            }
-            for row in live["workers"]
-        ]
-        if checkpoint
-        else live["workers"],
-        "operations": [
-            {
-                key: row.get(key)
-                for key in (
-                    "operation",
-                    "task",
-                    "dispatch",
-                    "run",
-                    "status",
-                    "workspace",
-                    "task_key",
-                    "request_id",
-                    "release_request_id",
-                    "base_commit",
-                    "requested",
-                    "effective",
-                    "started_at",
-                    "released_at",
-                )
-            }
-            for row in live["operations"]
-        ],
-    }
-
-
-def _receipt_diagnoses(
-    project: Path, orchestration: dict[str, Any]
-) -> list[dict[str, object]]:
-    summaries: list[dict[str, object]] = []
-    for entry in orchestration.get("operations", []):
-        if entry.get("status") not in UNKNOWN | {"pending"}:
-            continue
-        request = entry.get("release_request_id") or entry.get("request_id")
-        if not isinstance(request, str):
-            continue
-        try:
-            response = Orca(project).request_status(request)
-            state = string_field(response.get("state")) or "unknown"
-        except (OrcaError, OSError):
-            state = "unavailable"
-        summaries.append(
-            {"request": request, "state": state, "operation": entry.get("operation")}
-        )
-    return summaries
 
 
 def recovery_record(scope: Scope | None) -> str:
@@ -148,7 +41,11 @@ def recovery_record(scope: Scope | None) -> str:
 
 
 def diagnose(
-    project: Path, project_id: str, scope: Scope | None = None
+    project: Path,
+    project_id: str,
+    scope: Scope | None = None,
+    *,
+    observe_orca: bool = False,
 ) -> dict[str, Any]:
     directory = common_dir(project)
     blockers: list[dict[str, str]] = []
@@ -231,15 +128,27 @@ def diagnose(
             else None
         )
     runtime = None
-    if scope is not None and scope.kind == "run":
-        run = scope.name
-    try:
-        if scope is None or run is not None:
-            runtime = capture_orchestration(project, run)
-    except (HarnessError, OSError):
+    if observe_orca:
+        from .orca_command import _receipt_diagnoses, capture_orchestration
+
+        if scope is not None and scope.kind == "run":
+            run = scope.name
+        try:
+            if scope is None or run is not None:
+                runtime = capture_orchestration(project, run)
+        except (HarnessError, OSError):
+            block(
+                "missing_authority",
+                "O vínculo externo salvo precisa de autoridade comprovada neste checkout.",
+            )
+    elif run is not None or (
+        scope is not None
+        and scope.kind == "run"
+        and scope.name in (read_record(project, "orca.json") or {}).get("runs", {})
+    ):
         block(
-            "missing_authority",
-            "O Run salvo não está sob autoridade comprovada neste checkout.",
+            "external_reconciliation_required",
+            "Reconcilie as referências externas salvas pela integração apropriada antes de retomar.",
         )
     receipts: list[dict[str, object]] = []
     if runtime is not None:
@@ -292,7 +201,7 @@ def diagnose(
         "imported": imported,
         "git": git_state,
         "worktrees": trees,
-        "orchestration": runtime,
+        "orchestration": runtime or (saved.get("orchestration") if saved else None),
         "tasks_completed": completed,
         "tasks_pending": [row for row in tasks if row not in completed],
         "provider_limits": provider_limits(project),
@@ -313,10 +222,11 @@ def acknowledge(
     previous_owner: str | None = None,
     *,
     scope: Scope | None = None,
+    observe_orca: bool = False,
 ) -> dict[str, Any]:
     owner = current_coordinator()
     with edit_record(project, recovery_record(scope)) as record:
-        result = diagnose(project, project_id, scope)
+        result = diagnose(project, project_id, scope, observe_orca=observe_orca)
         if result["checkpoint_revision"] != expected or result["blockers"]:
             raise HarnessError(
                 "A evidência mudou ou ainda há bloqueios de recuperação."
@@ -336,20 +246,24 @@ def acknowledge(
             commit=result["git"]["commit"],
             worktree=result["git"]["worktree"],
             branch=result["git"]["branch"],
-            acknowledged_at=now(),
+            acknowledged_at=datetime.now(UTC).isoformat(),
         )
         return {**result, "acknowledgment": dict(record)}
 
 
 def require_recovered(
-    project: Path, project_id: str, scope: Scope | None = None
+    project: Path,
+    project_id: str,
+    scope: Scope | None = None,
+    *,
+    observe_orca: bool = False,
 ) -> None:
     directory = common_dir(project)
     saved = read_checkpoint(directory, project_id, scope=scope)
     receipt = read_record(project, recovery_record(scope))
     require_local_owner(receipt)
     if saved:
-        plan = diagnose(project, project_id, scope)
+        plan = diagnose(project, project_id, scope, observe_orca=observe_orca)
         # Known, live disjoint workers can coexist under the admission and scope fences.
         blocking = [row for row in plan["blockers"] if row["code"] != "worker_present"]
         runtime = plan.get("orchestration") or {}
@@ -392,6 +306,7 @@ def coordinator_guard(
     *,
     run_scope: Scope | None = None,
     reconcile: bool = True,
+    observe_orca: bool = False,
 ) -> Iterator[None]:
     scopes = {scope}
     if run_scope is not None:
@@ -402,7 +317,9 @@ def coordinator_guard(
             locks.enter_context(edit_record(project, recovery_record(selected)))
         for selected in ordered:
             if reconcile:
-                require_recovered(project, project_id, selected)
+                require_recovered(
+                    project, project_id, selected, observe_orca=observe_orca
+                )
             else:
                 require_local_owner(read_record(project, recovery_record(selected)))
         yield

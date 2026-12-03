@@ -33,7 +33,6 @@ from .modes import (
     mode_view,
     set_mode,
 )
-from .orca import Orca, OrcaError
 from .project import HarnessError, common_dir, git, project_root
 from .recovery import current_coordinator, recovery_record
 
@@ -157,82 +156,24 @@ def eligibility(project: Path, policy: dict[str, Any]) -> tuple[bool, bool, str]
 
 
 def authority(project: Path, dispatch: str | None = None) -> dict[str, object]:
-    terminal = os.environ.get("ORCA_TERMINAL_HANDLE")
-    registry = read_record(project, "orca.json") or {}
-    operations = registry.get("operations", {})
-    if not isinstance(operations, dict):
-        raise HarnessError("Os registros locais do Orca precisam de reconciliação.")
-    own_path = str(project)
-    for operation in operations.values():
-        if not isinstance(operation, dict):
-            continue
-        workspace = operation.get("workspace")
-        on_workspace = (
-            isinstance(workspace, str) and workspace.split("::", 1)[-1] == own_path
-        )
-        matches = (
-            (terminal and operation.get("terminal") == terminal)
-            or on_workspace
-            and operation.get("status") not in {"released", "rejected"}
-        )
-        if matches:
-            if dispatch and operation.get("dispatch") != dispatch:
-                return {
-                    "role": "unverified_worker",
-                    "source": "worker_identity_unverified",
-                }
-            return {
-                "role": "worker",
-                "source": "local_dispatch",
-                "dispatch": operation.get("dispatch"),
-                "task": operation.get("task"),
-                "run": operation.get("run"),
-                "write": operation.get("write", []),
-                "scope": operation.get("mission_scope"),
-            }
-    if dispatch or terminal:
-        try:
-            orca = Orca(project, timeout=3)
-            observed = [orca.worker(dispatch)] if dispatch else orca.workers()
-        except OrcaError:
-            if dispatch:
-                return {"role": "unverified_worker", "source": "runtime_unavailable"}
-            observed = []
-        matched = next(
-            (row for row in observed if terminal and row.get("terminal") == terminal),
-            None,
-        )
-        if matched:
-            worker_id = matched.get("dispatchId")
-            if not matched.get("runId") and not dispatch and isinstance(worker_id, str):
-                try:
-                    matched = orca.worker(worker_id)
-                except OrcaError:
-                    return {
-                        "role": "unverified_worker",
-                        "source": "runtime_unavailable",
-                    }
-            workspace = matched.get("workspace")
-            if (
-                matched.get("terminal") != terminal
-                or matched.get("dispatchId") != worker_id
-                or not isinstance(workspace, str)
-                or workspace.split("::", 1)[-1] != own_path
-            ):
-                return {
-                    "role": "unverified_worker",
-                    "source": "worker_scope_unverified",
-                }
-            return {
-                "role": "worker",
-                "source": "runtime",
-                "dispatch": matched.get("dispatchId"),
-                "task": matched.get("taskId"),
-                "run": matched.get("runId"),
-                "write": None,
-            }
-        if dispatch:
-            return {"role": "unverified_worker", "source": "worker_identity_unverified"}
+    role = os.environ.get("HARNESS_ROLE", "coordinator")
+    if role not in {"coordinator", "worker"}:
+        raise HarnessError("HARNESS_ROLE deve ser coordinator ou worker.")
+    # A previously managed assignment remains restrictive until it is reconciled.
+    if read_record(project, "orca.json") is not None:
+        from .orca_command import legacy_authority
+
+        if assigned := legacy_authority(project, dispatch):
+            return assigned
+    reference = dispatch or os.environ.get("HARNESS_ASSIGNMENT")
+    if reference or role == "worker":
+        return {
+            "role": "worker" if role == "worker" else "unverified_worker",
+            "source": "declared_assignment",
+            "assignment": label(reference, "atribuição", limit=160)
+            if reference
+            else None,
+        }
     return {
         "role": "coordinator",
         "source": "local_session",
@@ -293,7 +234,6 @@ def discover(
         "provider": provider,
         "execution": {
             "worktree": "linked" if (project / ".git").is_file() else "main",
-            "terminal": "orca" if os.environ.get("ORCA_TERMINAL_HANDLE") else "local",
         },
         "authorization": {"allowed": permitted, "write": writes, "reason": reason},
         "instructions": [
@@ -558,7 +498,7 @@ def add_session_parser(
     begin = actions.add_parser("start")
     for action in (discovery, begin):
         action.add_argument("--provider", choices=PROVIDERS)
-        action.add_argument("--dispatch")
+        action.add_argument("--assignment", "--dispatch", dest="dispatch")
     begin.add_argument("--intent", choices=("read", "development"), required=True)
     begin.add_argument("--title")
     begin.add_argument("--task")

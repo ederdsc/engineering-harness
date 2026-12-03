@@ -26,8 +26,6 @@ from .config import (
 from .files import destination, existing, read_file
 from .installation import CONTEXT_DOCS, SKILL_DIRS, bootstrap_files, install, resource
 from .metadata import label
-from .orca import MODEL_SELECTION, Orca, OrcaError
-from .orchestration import Orchestration
 from .project import HarnessError, git
 from .routing import CatalogUnavailable, provider_catalog, validate_routing_policy
 
@@ -46,6 +44,7 @@ ADOPTION_OPTIONS = (
     "routing_model",
     "routing_effort",
     "max_project_workers",
+    "max_project_worktrees",
     "min_disk_free_mib",
     "min_memory_available_mib",
     "min_swap_free_mib",
@@ -100,7 +99,8 @@ def add_guided_arguments(parser: argparse.ArgumentParser) -> None:
     guided.add_argument("--routing-role")
     guided.add_argument("--routing-model")
     guided.add_argument("--routing-effort")
-    guided.add_argument("--max-project-workers", type=int, choices=range(4))
+    guided.add_argument("--max-project-workers", type=int)
+    guided.add_argument("--max-project-worktrees", type=int)
     for name in ("min-disk-free-mib", "min-memory-available-mib", "min-swap-free-mib"):
         guided.add_argument(f"--{name}", type=int)
     guided.add_argument("--max-load-1m", type=float)
@@ -381,6 +381,7 @@ def _routing(args: argparse.Namespace) -> bytes | None:
 def _limits(args: argparse.Namespace) -> dict[str, int | float]:
     scalar = (
         "max_project_workers",
+        "max_project_worktrees",
         "max_load_1m",
         "max_attempts",
         "worker_timeout_seconds",
@@ -401,6 +402,9 @@ def _orca_verification(
 ) -> tuple[dict[str, object], str | None]:
     if not args.verify_orca:
         return {"status": "not_requested"}, None
+    from .orca import MODEL_SELECTION, Orca, OrcaError
+    from .orchestration import Orchestration
+
     try:
         orca = Orca(root)
         runtime = orca.probe()
@@ -586,7 +590,7 @@ def guided_init(
         and not existing(root, POLICY_PATH)
     ):
         cap = _select(
-            "Limite local de workers", ("0", "1", "2", "3", "herdar"), "herdar"
+            "Limite local de workers", ("0", "1", "2", "3", "4", "herdar"), "herdar"
         )
         args.max_project_workers = None if cap == "herdar" else int(cap)
 
