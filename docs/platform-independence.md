@@ -45,11 +45,11 @@ O plano usa capacidades e contagens declaradas para o mesmo ambiente onde o trab
 
 ```shell
 harness --mission-id ID mission task update TAREFA \
-  --reviewer revisor-id --review-evidence referencia-da-entrega
+  --reviewer revisor-id --review-artifact .harness/generated/reviews/entrega.md
 harness --mission-id ID status --watch
 ```
 
-A revisão declarada referencia um resultado que o coordenador verificou. Use identidades estáveis, confirme que representam pessoas ou agentes distintos e registre a entrega e a revisão que ela cobre. A CLI vincula a declaração ao checkout e verifica a identidade Git no aceite. Uma alteração no objeto revisado exige evidência atualizada. Para mudanças críticas, preserve também as aprovações exigidas pelo projeto.
+A revisão declarada referencia um resultado que o coordenador verificou. Use identidades estáveis, confirme que representam pessoas ou agentes distintos e registre a entrega e a revisão que ela cobre. A CLI vincula o arquivo de revisão ao checkout e verifica seu SHA-256 e a identidade Git no aceite. Uma referência textual fica como revisão declarada. Arquivo ausente ou alterado e árvore divergente tornam a evidência indisponível. Uma alteração no objeto revisado exige evidência atualizada. Para mudanças críticas, preserve também as aprovações exigidas pelo projeto.
 
 ## Atualização de projetos
 
@@ -58,4 +58,9 @@ A revisão declarada referencia um resultado que o coordenador verificou. Use id
 3. Rode `harness session discover` e `harness status`. Se a missão tiver mudado de coordenador, confirme a revisão por `recover --dry-run`, `recover --apply --expect-revision N` e retome o escopo. Em outro host, transfira a revisão Git e os artefatos autorizados junto do checkpoint exportado.
 4. Use `--observe-orca` nos comandos de continuidade quando houver vínculo antigo que ainda dependa de observação nativa. A atualização preserva as referências e deixa as sessões, cadastros e worktrees existentes sob controle de seu executor.
 
-As CLIs conhecidas oferecem descoberta automática pelo ponteiro instalado. Outros ambientes usam as instruções locais do projeto ou seu mecanismo nativo autorizado para chamar `session discover`. A CLI sozinha só pode operar depois de ser invocada. A verificação de independência é baseada em identidade declarada e evidência conferida, sem autenticação de pessoas ou executores pelo Harness. A capacidade e eventual ganho de tokens dependem do cliente. O caminho padrão elimina chamadas implícitas ao executor, mas esta entrega não mediu tokens em sessões reais.
+As CLIs conhecidas oferecem descoberta automática pelo ponteiro instalado. Outros ambientes usam as instruções locais do projeto ou seu mecanismo nativo autorizado para chamar `session discover`. A CLI sozinha só pode operar depois de ser invocada. A verificação cobre o artefato e o estado Git. A independência e a identidade do revisor são declarações auditáveis do coordenador. A capacidade e eventual ganho de tokens dependem do cliente. O caminho padrão elimina chamadas implícitas ao executor, mas esta entrega não mediu tokens em sessões reais.
+
+
+## Descontinuação da integração histórica
+
+A versão 0.4.0 mantém os comandos explícitos de compatibilidade para missões, checkpoints e recibos já existentes. Mantenha as instruções do fluxo diário livres de comandos de plataforma. Para planejar a descontinuação, inventarie vínculos ainda ativos, permita seu encerramento pela ferramenta nativa e exporte checkpoints e evidências. Teste a leitura das referências históricas e a retomada de missões sem vínculos ativos em um checkout descartável. Preserve um wheel verificável com os comandos antigos para os casos que ainda precisem da consulta histórica. Qualquer retirada futura exige aviso de versão, evidência de leitura e recuperação compatíveis e um procedimento opt-in reversível. Os dados locais e registros externos permanecem sob controle de seus proprietários.

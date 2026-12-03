@@ -4,9 +4,9 @@
 
 | Campo | Estado |
 | --- | --- |
-| Data do checkpoint | 2026-12-02 |
-| Marco atual | Engineering Harness 0.3.1 validado em matriz e em duas missões reais do Orca. |
-| Git | `b90e3a7` é a base 0.3.0. O wheel validado da 0.3.1 foi gerado de `b016100`. |
+| Data do checkpoint | 2026-12-03 |
+| Marco atual | Validação final do Engineering Harness 0.4.0 em Bash e nos gates locais. |
+| Git | `c75d09f` é a base auditada da independência de plataforma. O wheel 0.4.0 registra sua revisão em `SOURCE_COMMIT`. |
 | Goal | Painel, missões, adoção por demanda e registro de skills. O piloto do critério O9 passou. |
 | Orca | Run `run_da81c8a468d1` com os workers da Fase 3 liberados. Smoke `run_724365ed7374`, `task_bee93e145517`, `ctx_24b4ed231415`, liberado pelo adaptador. Run `run_31823fdde3d2` com os dois workers da Fase 4 liberados. |
 | Fases | Fases 1 a 5 concluídas, com release e evidências locais em `dist/v0.2.0/`. |
@@ -15,7 +15,7 @@
 ## Decisões aprovadas
 
 - MVP termina na Fase 2 e exige piloto Python verificado com os mesmos gates no terminal e no CI.
-- Core Python com configuração YAML, instruções Markdown, dependências bloqueadas e versão fixada por projeto. Orca e os provedores entram como adaptadores opcionais.
+- Core Python com configuração YAML, instruções Markdown, dependências bloqueadas e versão fixada por projeto. Integrações de provedor são opcionais. O Orca permanece como camada explícita de compatibilidade histórica.
 - Retomada usa o diretório Git comum no mesmo host e exportação/importação explícita entre hosts, com reconciliação antes de agir.
 - O checkpoint de esquema 2 inclui evidências Git, gate e Orca, com leitura do esquema 1. A retomada é assistida. O lock local protege o checkout Git comum e o Orca controla a autoridade do Run. Eventos e relatórios usam metadados selecionados.
 - A candidata local usa SemVer `0.2.0`. O atualizador troca somente o pin com hash revisado e guarda um recibo de rollback. A distribuição usa wheel, SHA-256 e revisão Git, com ambientes separados para cada pin.
@@ -99,3 +99,10 @@
 - Planejamento por capacidades, routing e backoff estão disponíveis sem lançar agentes. Revisão exigida bloqueia o aceite na ausência de revisor distinto e de evidência vinculada à árvore atual. O executor nativo continua responsável por recursos e sessões.
 - A verificação direcionada aprovou 43 testes. A regressão por versão usa ambientes locais isolados. Os resultados ficam em `dist/platform-independence`. O teste complementar de plataforma é opt-in e somente leitura.
 - Nenhum cadastro, sessão, worktree ou configuração global externa foi alterado nesta etapa. Para atualizar projetos, confirme o pin, use o dry-run do bootstrap se quiser renovar o ponteiro e reconcilie vínculos históricos pelo mecanismo autorizado. [Migração](docs/platform-independence.md#atualização-de-projetos)
+
+## Validação final 0.4.0
+
+- Ajustes locais no catálogo de adoção e na evidência de revisão. Restrições do executor histórico são avaliadas somente quando solicitadas. Checkpoints e recibos anteriores continuam legíveis.
+- Os pilotos usam um repositório descartável em Bash, configuração XDG local ao teste e autenticações de assinatura existentes. Quick e Feature comprovaram descoberta automática, gates e acompanhamento em outra sessão. Feature registrou parecer de um revisor nativo distinto. Engineering concluiu após handoff para outro coordenador, dois pareceres do Claude Code e nova validação. O teste de mutação mostrou as duas falhas esperadas sem o bloqueio antecipado do SQLite.
+- Artefatos e evidências em `dist/v0.4.0`. O protocolo de atualização e rollback fica documentado. [Distribuição](docs/releases.md#migração-de-031-para-040)
+- O teste de migração 0.3.1 → 0.4.0 → 0.3.1 preservou os bytes do YAML, as instruções customizadas e o checkpoint. Python 3.11 aprovou 280 testes, incluindo a proteção contra evidência de revisão trocada. [Pilotos locais](docs/pilotos-040.md)

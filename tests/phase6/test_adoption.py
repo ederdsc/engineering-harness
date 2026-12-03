@@ -359,3 +359,29 @@ def test_interactive_can_decline_after_complete_preview(
     assert result["files"]["harness.yaml"] == "criar"
     assert result["applied"] is False
     assert not (git_project / "harness.yaml").exists()
+
+
+def test_universal_route_validates_opencode_effort_without_orca(
+    git_project, monkeypatch
+):
+    monkeypatch.setattr(orca, "Orca", lambda *_: pytest.fail("unexpected Orca probe"))
+    monkeypatch.setattr(
+        adoption,
+        "provider_catalog",
+        lambda *_: [Model("opencode-go/fixture", frozenset({"high"}))],
+    )
+    route = (
+        "--profile",
+        "custom",
+        "--routing-agent",
+        "opencode",
+        "--routing-model",
+        "opencode-go/fixture",
+    )
+    rejected = run_adoption(git_project, *route, "--routing-effort", "low")
+    assert rejected["conflicts"] == ["routing_effort_unavailable"]
+    assert not (git_project / "harness.yaml").exists()
+    accepted = run_adoption(git_project, *route, "--routing-effort", "high")
+    assert accepted["routing"]["verification"] == "verified"
+    assert accepted["orca"]["status"] == "not_requested"
+    assert "effort: high" in (git_project / ".harness/routing.yaml").read_text()

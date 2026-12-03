@@ -12,6 +12,7 @@ from typing import Any
 
 from .checkpoint import discover_checkpoints, read_checkpoint
 from .config import Config
+from .files import destination, read_file
 from .local_state import edit_record, read_record
 from .metadata import label
 from .modes import Scope, mode_view
@@ -213,6 +214,7 @@ def edit_task(
     runtime_id: str | None = None,
     reviewer: str | None = None,
     review_evidence: str | None = None,
+    review_artifact: str | None = None,
 ) -> dict[str, Any]:
     Scope("mission", task_id)
     with edit_record(project, STORE) as record:
@@ -282,21 +284,34 @@ def edit_task(
             task["strategy"] = strategy
         if runtime_id:
             task["runtime_task_id"] = Scope("run", runtime_id).name
-        if reviewer is not None or review_evidence is not None:
+        if any(
+            value is not None for value in (reviewer, review_evidence, review_artifact)
+        ):
             from .validation import identity
 
             reviewer = label(reviewer, "revisor independente", limit=160)
-            review_evidence = label(review_evidence, "evidência de revisão")
+            review_evidence = label(
+                review_evidence or review_artifact, "evidência de revisão"
+            )
             if not _separate_reviewer(reviewer, row, task):
                 raise HarnessError("A revisão independente exige um revisor distinto.")
             revision = identity(project, config)
             if revision is None or revision.commit is None:
                 raise HarnessError("A revisão exige um estado Git verificável.")
+            artifact = (
+                {
+                    "path": review_artifact,
+                    "sha256": _review_digest(project, review_artifact),
+                }
+                if review_artifact is not None
+                else None
+            )
             task["independent_review"] = {
                 "reviewer": reviewer,
                 "evidence": review_evidence,
                 "identity": asdict(revision),
                 "source": "declared",
+                **({"artifact": artifact} if artifact else {}),
             }
         if task["state"] == "completed":
             if not task["criteria"] or not task["evidence"] or task["blockers"]:
@@ -329,18 +344,42 @@ def _separate_reviewer(
     }
 
 
-def _current_review(
+def _review_digest(project: Path, reference: object) -> str:
+    path = destination(label(reference, "artefato de revisão", limit=260))
+    maximum = 256 * 1024
+    data = read_file(project, path, maximum + 1)
+    if not data.strip() or len(data) > maximum:
+        raise HarnessError("O artefato de revisão deve ter conteúdo e até 256 KiB.")
+    return hashlib.sha256(data).hexdigest()
+
+
+def review_classification(
     project: Path, config: Config, mission: dict[str, Any], task: dict[str, Any]
-) -> bool:
+) -> str:
     from .validation import identity
 
     review = task.get("independent_review")
-    if not isinstance(review, dict) or not _separate_reviewer(
-        review["reviewer"], mission, task
-    ):
-        return False
+    if not isinstance(review, dict):
+        return "unavailable"
+    artifact = review.get("artifact")
+    if not isinstance(artifact, dict):
+        return "declared"
+    reviewer = review.get("reviewer")
     revision = identity(project, config)
-    return revision is not None and review["identity"] == asdict(revision)
+    if (
+        not isinstance(reviewer, str)
+        or not _separate_reviewer(reviewer, mission, task)
+        or revision is None
+        or review.get("identity") != asdict(revision)
+    ):
+        return "unavailable"
+    try:
+        matches = _review_digest(project, artifact.get("path")) == artifact.get(
+            "sha256"
+        )
+    except (HarnessError, OSError):
+        matches = False
+    return "verified_evidence" if matches else "unavailable"
 
 
 def _require_external_review(
@@ -351,11 +390,13 @@ def _require_external_review(
     task: dict[str, Any],
 ) -> None:
     if not task["runtime_task_id"]:
-        if task["strategy"] == "external" and not _current_review(
-            project, config, mission, task
+        if (
+            task["strategy"] == "external"
+            and review_classification(project, config, mission, task)
+            != "verified_evidence"
         ):
             raise HarnessError(
-                "Registre uma revisão independente com evidência no estado atual."
+                "Registre revisão independente com --review-artifact no estado atual."
             )
         return
 
@@ -422,12 +463,12 @@ def finish_mission(project: Path, config: Config, scope: Scope) -> dict[str, Any
         if mode_view(project, config.project, config.mode, scope)["facts"].get(
             "independent_review"
         ) and not any(
-            _current_review(project, config, row, task)
+            review_classification(project, config, row, task) == "verified_evidence"
             for task in row["tasks"].values()
             if task["state"] == "completed"
         ):
             raise HarnessError(
-                "A missão exige revisão independente no estado atual. Registre o bloqueio se não houver revisor."
+                "A missão exige revisão independente com --review-artifact no estado atual. Registre o bloqueio se não houver revisor."
             )
         row.update(
             status="completed",
@@ -544,6 +585,9 @@ def add_mission_parser(
         )
         action.add_argument("--reviewer")
         action.add_argument("--review-evidence")
+        action.add_argument(
+            "--review-artifact", help="arquivo de revisão relativo ao checkout"
+        )
         for field in ("dependency", "criterion", "evidence", "blocker"):
             action.add_argument("--" + field, action="append")
         action.add_argument("--clear-blockers", action="store_true")
@@ -596,4 +640,5 @@ def run_mission(
         runtime_id=args.runtime_task,
         reviewer=args.reviewer,
         review_evidence=args.review_evidence,
+        review_artifact=args.review_artifact,
     )

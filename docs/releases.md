@@ -68,3 +68,37 @@ Use o binário 0.3.0 no mesmo procedimento de preview, aplicação e rollback ac
 Instale o wheel 0.3.1 em um ambiente separado e use seu binário para revisar e aplicar a atualização de pin. Repita o procedimento de rollback com o mesmo binário quando precisar voltar. Compare `harness checkpoint show` com o mesmo escopo antes e depois. Os checkpoints de esquema 2 e 3 são lidos pelas duas versões. O registro de tarefas declaradas da 0.3.1 fica no Git comum e só é exibido pela 0.3.1.
 
 Revise a integração global primeiro com `harness bootstrap --dry-run`. Comece com raízes de teste e mantenha a política em `preview` para conferir a adoção. Antes de liberar escrita, valide a configuração e as instruções existentes de cada projeto e confirme o `PATH` dos terminais Orca. O bootstrap é independente da troca de pin. [Bootstrap, autorização e remoção](bootstrap.md) · [Operação e recuperação](missions.md)
+
+## Migração de 0.3.1 para 0.4.0
+
+Mantenha os dois wheels e venvs disponíveis. As versões compartilham o esquema 1 de configuração e a leitura dos checkpoints de esquema 1, 2 e 3. A versão 0.4.0 apresenta declaração de revisão e verificação do artefato separadamente. Uma missão em andamento que exija revisão independente precisa registrar o arquivo da revisão no estado atual. Checkpoints, notas e registros legados permanecem legíveis.
+
+No checkout a atualizar, confira o plano antes de aplicar. Use o mesmo binário 0.4.0 para preparar e executar o rollback. Execute os comandos no checkout de teste antes de aplicá-los em um projeto ativo.
+
+```bash
+(cd "$ARTEFATOS" && sha256sum --strict --check SHA256SUMS)
+uv venv "$HARNESS_V040"
+uv pip install --python "$HARNESS_V040/bin/python" \
+  "$ARTEFATOS/engineering_harness-0.4.0-py3-none-any.whl"
+candidate="$HARNESS_V040/bin/harness"
+"$candidate" --version
+"$candidate" --project "$PROJETO" update --dry-run > "$PLANO"
+cat "$PLANO"
+"$candidate" --project "$PROJETO" update --apply \
+  --expect-sha256 "$(jq -er '.expected_sha256' "$PLANO")"
+"$candidate" --project "$PROJETO" check all --json
+```
+
+Para voltar ao pin anterior, prepare um plano novo e use o binário anterior após aplicar.
+
+```bash
+"$candidate" --project "$PROJETO" update --rollback --dry-run > "$PLANO"
+cat "$PLANO"
+"$candidate" --project "$PROJETO" update --rollback --apply \
+  --expect-sha256 "$(jq -er '.expected_sha256' "$PLANO")"
+"$HARNESS_V031/bin/harness" --project "$PROJETO" config
+```
+
+Se a sessão de IA usar sandbox, disponibilize o binário do pin no PATH que o shell do agente realmente recebe. Autorize escrita no diretório Git comum do checkout de desenvolvimento e no armazenamento de estado do Harness, dentro do escopo aprovado. Um sandbox que bloqueie esses diretórios pode permitir descoberta e impedir registro da missão. Use `bootstrap --dry-run` antes de atualizar blocos gerenciados. [Recuperação](recovery.md) · [Integração histórica](platform-independence.md#descontinuação-da-integração-histórica)
+
+A validação da versão inclui três demandas reais iniciadas em Bash e acompanhadas em uma sessão separada. [Pilotos 0.4.0](pilotos-040.md)

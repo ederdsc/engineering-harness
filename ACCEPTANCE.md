@@ -171,3 +171,10 @@ Execute o gate completo em Python 3.11 e 3.13. No host dos clientes disponíveis
 - P5. Checkpoints antigos e comandos de integração seletiva permanecem operáveis. O teste opcional de plataforma é somente leitura. Nenhum teste padrão depende do executor do usuário.
 
 Validação: `uv run --locked pytest -q tests/phase8` e `harness check all --json`. A suíte principal usa fixtures locais e exclui o marcador opt-in `orca_live`.
+
+## Entrega 0.4.0
+
+- A adoção valida esforço por catálogo de modelo. O teste de OpenCode com catálogo controlado assegura que a integração histórica não participa do caminho padrão.
+- A revisão por referência textual permanece declarada. O aceite obrigatório exige um artefato válido no checkout e um vínculo atual com Git. Hash divergente, caminho fora do projeto ou árvore alterada invalidam a evidência.
+- Execute Quick, Feature e Engineering com clientes reais em Bash, projeto descartável e assinatura autorizada. Guarde classificação, gates, revisão, modelos observados, observação de outro terminal e resultado da recuperação. Registre capacidades indisponíveis e diferencie testes de catálogo e quota controlados das consultas reais.
+- Gere o wheel de um commit identificado. Verifique SHA-256, instalação, atualização de pin, checkpoint e rollback em checkout descartável.

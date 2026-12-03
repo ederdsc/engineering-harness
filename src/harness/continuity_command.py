@@ -24,7 +24,7 @@ from .events import read_events
 from .files import destination, existing
 from .local_state import edit_record
 from .metadata import label
-from .missions import selected_activity
+from .missions import review_classification, selected_activity
 from .modes import Scope, checkpoint_decision, mode_view
 from .project import HarnessError, common_dir
 from .quota import AGENTS, provider_limits, record_limit
@@ -154,14 +154,19 @@ def _snapshot(
     )
     gates_workflow = result["workflow"]["facts"]
     independent = bool(gates_workflow.get("independent_review"))
-    recorded_review = any(
-        row.get("independent_review")
-        for row in result["mission_tasks"]
-        if row.get("state") == "completed"
+    reviews = {
+        review_classification(project, config, activity, task)
+        for task in result["mission_tasks"]
+        if activity and task.get("state") == "completed"
+    }
+    verification = next(
+        (value for value in ("verified_evidence", "declared") if value in reviews),
+        "unavailable",
     )
     result["review"] = {
         "independent_required": independent,
-        "evidence": "recorded" if recorded_review else None,
+        "evidence": None if verification == "unavailable" else verification,
+        "status": verification,
     }
     result["progress"]["declared_tasks"] = dict(
         Counter(row["state"] for row in result["mission_tasks"])

@@ -355,8 +355,6 @@ def _routing(args: argparse.Namespace) -> bytes | None:
         return None
     if args.routing_effort and not args.routing_model:
         raise HarnessError("--routing-effort exige --routing-model.")
-    if args.routing_effort and args.routing_agent == "opencode":
-        raise HarnessError("O adaptador Orca não encaminha esforço para OpenCode.")
     for field in ("routing_role", "routing_model", "routing_effort"):
         value = getattr(args, field)
         if value is not None:
@@ -395,6 +393,25 @@ def _limits(args: argparse.Namespace) -> dict[str, int | float]:
         if mib is not None:
             limits[f"min_{resource_name}_bytes"] = mib * 1024**2
     return limits
+
+
+def _routing_verification(
+    root: Path, args: argparse.Namespace
+) -> tuple[str, str | None]:
+    if args.routing_model is None:
+        return "deferred", None
+    try:
+        catalog = provider_catalog(root, args.routing_agent)
+    except CatalogUnavailable:
+        return "catalog_unavailable", "routing_catalog_unavailable"
+    matches = [model for model in catalog if model.model == args.routing_model]
+    if not matches:
+        return "model_unavailable", "routing_model_unavailable"
+    if args.routing_effort is not None and not all(
+        args.routing_effort in model.efforts for model in matches
+    ):
+        return "effort_unavailable", "routing_effort_unavailable"
+    return "verified", None
 
 
 def _orca_verification(
@@ -440,18 +457,11 @@ def _orca_verification(
             }, "routing_agent_unavailable"
         if args.routing_model is not None:
             runtime.require(MODEL_SELECTION)
-            catalog = provider_catalog(root, args.routing_agent)
-            if not any(
-                model.model == args.routing_model
-                and (
-                    args.routing_effort is None or args.routing_effort in model.efforts
-                )
-                for model in catalog
-            ):
+            if args.routing_agent == "opencode" and args.routing_effort:
                 return {
                     **result,
-                    "routing": "model_unavailable",
-                }, "routing_model_unavailable"
+                    "routing": "effort_unsupported",
+                }, "orca_effort_unsupported"
         return {**result, "routing": "verified"}, None
     except OrcaError as error:
         return {
@@ -459,11 +469,6 @@ def _orca_verification(
             "routing": "unavailable",
             "reason": error.code,
         }, "routing_unverified"
-    except CatalogUnavailable:
-        return {
-            **result,
-            "routing": "catalog_unavailable",
-        }, "routing_catalog_unavailable"
 
 
 def _describe_gates(config: Config, root: Path) -> dict[str, object]:
@@ -648,9 +653,11 @@ def guided_init(
         verify_existing=verify_existing,
     )
     conflicts += [name for name, status in preview.items() if status == "conflito"]
-    orca, routing_conflict = _orca_verification(root, args)
-    if routing_conflict is not None:
-        conflicts.append(routing_conflict)
+    routing, routing_conflict = _routing_verification(root, args)
+    orca, legacy_conflict = _orca_verification(root, args)
+    conflicts.extend(item for item in (routing_conflict, legacy_conflict) if item)
+    if routing == "deferred":
+        routing = str(orca.get("routing", routing))
     if (
         profile == "java"
         and args.gate_config is None
@@ -674,9 +681,7 @@ def guided_init(
         routing={
             "path": str(ROUTING_PATH),
             "selected": args.routing_agent,
-            "verification": orca.get("routing", "deferred")
-            if args.routing_agent
-            else None,
+            "verification": routing if args.routing_agent else None,
             "exists": existing(root, ROUTING_PATH),
         },
         admission={

@@ -285,7 +285,8 @@ def test_independent_review_missing_self_reported_and_stale(project):
     args = ("--mission-id", "review")
     __, output = invoke(*args, "status", "--json")
     snapshot = json.loads(output)
-    assert snapshot["review"] == {"independent_required": True, "evidence": None}
+    assert snapshot["review"]["status"] == "unavailable"
+    assert snapshot["review"]["independent_required"]
     assert "Revisão independente pendente" in terminal_dashboard.render_operational(
         snapshot, width=110, height=35, color=False
     )
@@ -305,6 +306,33 @@ def test_independent_review_missing_self_reported_and_stale(project):
         "--review-evidence",
         "reviews/approved.md",
     )
+    assert (
+        json.loads(invoke(*args, "status", "--json")[1])["review"]["status"]
+        == "declared"
+    )
+    with pytest.raises(HarnessError, match="revisão independente"):
+        invoke(*args, "mission", "finish")
+    artifact = ".harness/generated/review.md"
+    (root / ".git/info/exclude").write_text("/.harness/generated/\n")
+    (root / artifact).parent.mkdir(parents=True)
+    (root / artifact).write_text("Verified by a separate reviewer.\n")
+    invoke(*task, "--reviewer", "authorized-peer", "--review-artifact", artifact)
+    assert (
+        json.loads(invoke(*args, "status", "--json")[1])["review"]["status"]
+        == "verified_evidence"
+    )
+    (root / artifact).write_text("Modified artifact.\n")
+    assert (
+        json.loads(invoke(*args, "status", "--json")[1])["review"]["status"]
+        == "unavailable"
+    )
+    with pytest.raises(HarnessError, match="revisão independente"):
+        invoke(*args, "mission", "finish")
+    (root / artifact).write_text("Verified by a separate reviewer.\n")
+    with pytest.raises(HarnessError, match="Destino fora do projeto"):
+        invoke(
+            *task, "--reviewer", "authorized-peer", "--review-artifact", "../review.md"
+        )
     (root / "changed").touch()
     invoke("check", "lint", "--json")
     with pytest.raises(HarnessError, match="revisão independente"):

@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 0.4.0
+
+- Missões, roteamento, workflows, gates, painel e recuperação operam com Git e capacidades do ambiente. A integração histórica permanece explícita.
+- A adoção valida modelo e esforço no catálogo do provedor. Limitações de lançamento da integração histórica são verificadas somente quando ela é solicitada.
+- O painel distingue revisão declarada, evidência verificável e evidência indisponível. O aceite de revisão obrigatória exige artefato atual com hash, além do vínculo com Git e da identificação distinta declarada.
+- Atualização e rollback preservam o pin revisado e os checkpoints existentes. [Distribuição e atualização](docs/releases.md)
+
 ## 0.3.1
 
 - Descoberta de missões e checkpoints no checkout e nos worktrees do mesmo Git. O painel compacto acompanha tarefas diretas, atividades declaradas, evidências do Orca e gates com indicação de validade.

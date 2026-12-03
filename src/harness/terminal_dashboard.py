@@ -654,8 +654,13 @@ def _operational(snapshot: _Snapshot) -> tuple[_Block, ...]:
         else ()
     )
     review = _mapping(snapshot.get("review"))
-    if selected and review.get("independent_required") and not review.get("evidence"):
-        blocks.append(_Block(5, _Line("Revisão independente pendente", "attention")))
+    if selected and (review.get("independent_required") or review.get("evidence")):
+        review_state = _clean(review.get("status"))
+        label, tone = {
+            "verified_evidence": ("Evidência de revisão verificada", "good"),
+            "declared": ("Revisão declarada · evidência não verificada", "attention"),
+        }.get(review_state, ("Revisão independente pendente", "attention"))
+        blocks.append(_Block(5, _Line(label, tone)))
     alerts = _resource_alerts(snapshot)
     if blockers or alerts:
         blocks.append(

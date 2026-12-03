@@ -27,7 +27,8 @@ harness init --guided --profile python --mode feature \
 - **Skills** — repita `--agent` para instalar em mais de um cliente. A seleção padrão inclui `engineering-harness`, `testing` e as skills da stack e do modo. Use `--skill` repetidamente para escolher uma lista específica. Arquivos customizados são preservados e aparecem como conflito se a seleção tentar instalá-los.
 - **Roteamento** — `--routing-agent` sem seletores escreve o padrão autorizado para o projeto. Use `--routing-role`, `--routing-model` e, quando aplicável, `--routing-effort` para uma especialidade. A prévia identifica a verificação como pendente quando o catálogo ainda precisa ser consultado. A delegação continua sujeita à validação do catálogo e dos controles de capacidade. [Roteamento](routing.md)
 - **Admissão** — o worktree principal recebe a política local quando você informa limites. Worktrees vinculados herdam essa política. Limites globais continuam sob controle do operador do host. [Admissão](admission.md)
-- **Orca** — `--verify-orca` inspeciona capacidades e escopo do worktree. Com roteamento explícito, consulta também o agente e o catálogo no local de execução. Um Orca indisponível permite a adoção local e é indicado no plano. Um catálogo consultado que recuse um modelo impede aplicar a rota proposta. [Adaptador Orca](orca.md)
+- **Catálogo** — a adoção consulta o catálogo do próprio provedor para modelos explícitos. Modelo, esforço ou catálogo indisponível impedem aplicar a rota proposta. Uma rota somente com o cliente usa o padrão nativo e pode ficar com verificação adiada.
+- **Compatibilidade Orca** — quando solicitado, `--verify-orca` inspeciona o checkout, o cliente disponível e a capacidade legada de encaminhar os seletores. Um runtime ausente é indicado no plano de adoção. [Integração legada](orca.md)
 
 ## Workflow por missão ou Run
 

@@ -1,6 +1,6 @@
 # Adaptador Orca
 
-Integração explícita de compatibilidade. Use `harness status --watch --observe-orca`, `harness report --observe-orca` e `harness recover --dry-run --observe-orca` quando precisar da observação nativa. Para preservar ou atualizar um vínculo legado no checkpoint, use `checkpoint save --run RUN` ou `checkpoint save --observe-orca`. O fluxo diário de missões continua em [operação por capacidades](platform-independence.md).
+Integração legada de compatibilidade. Use `harness status --watch --observe-orca`, `harness report --observe-orca` e `harness recover --dry-run --observe-orca` quando precisar da observação nativa. Para preservar ou atualizar um vínculo legado no checkpoint, use `checkpoint save --run RUN` ou `checkpoint save --observe-orca`. O fluxo diário de missões continua em [operação por capacidades](platform-independence.md).
 
 O núcleo usa Git e Python. A integração explícita usa o executável indicado por `ORCA_CLI_COMMAND`, ou `orca-ide` no Debian fora de uma sessão gerenciada. Em checkout de desenvolvimento do Orca, `ORCA_DEV_REPO_ROOT` seleciona `orca-dev`. O adaptador consulta a versão da CLI, a versão do Serve e as capacidades de `status --json`. Mutações exigem `orchestration.contract.v1`. Seletores explícitos exigem `orchestration.worker-launch-preferences.v1`. Um cliente pode funcionar com o Serve headless, inclusive sem o Orca Desktop conectado. [CLI](https://orca.dev/docs/cli/reference) · [Servidores remotos](https://orca.dev/docs/remote-servers) · [Skills embarcadas](https://orca.dev/docs/cli/skills)
 
